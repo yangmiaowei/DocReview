@@ -193,7 +193,7 @@ pytest tests/ -v --cov=app
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `LLM_PROVIDER` | openai | 大模型提供商：openai / claude |
+| `LLM_PROVIDER` | zhipu | 大模型提供商：openai / claude |
 | `OPENAI_API_KEY` | - | OpenAI API Key |
 | `OPENAI_MODEL` | gpt-4o | OpenAI 模型 |
 | `CLAUDE_API_KEY` | - | Claude API Key |
