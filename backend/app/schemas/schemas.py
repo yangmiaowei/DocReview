@@ -1,0 +1,184 @@
+"""
+Pydantic Schema 定义
+"""
+from datetime import datetime
+from typing import Optional
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+from app.models.models import (
+    TaskStatus,
+    IssueSeverity,
+    IssueCategory,
+    IssueAction,
+)
+
+
+# ==================== 文档 ====================
+
+class DocumentUploadResponse(BaseModel):
+    """文档上传响应"""
+    id: UUID
+    filename: str
+    file_type: str
+    file_size: int
+    char_count: int
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class DocumentDetail(DocumentUploadResponse):
+    """文档详情"""
+    content: Optional[str] = None
+
+
+# ==================== 校对任务 ====================
+
+class TaskCreateRequest(BaseModel):
+    """创建校对任务请求"""
+    document_id: UUID = Field(..., description="文档ID")
+    enabled_plugins: Optional[list[str]] = Field(
+        None, description="启用的插件列表，为空则使用全部启用插件"
+    )
+    plugin_config: Optional[dict] = Field(
+        None, description="插件配置参数"
+    )
+
+
+class TaskCreateFromTextRequest(BaseModel):
+    """直接文本校对请求"""
+    text: str = Field(..., min_length=1, max_length=100000, description="待校对文本")
+    enabled_plugins: Optional[list[str]] = Field(
+        None, description="启用的插件列表"
+    )
+    plugin_config: Optional[dict] = Field(
+        None, description="插件配置参数"
+    )
+
+
+class TaskResponse(BaseModel):
+    """校对任务响应"""
+    id: UUID
+    document_id: UUID
+    status: TaskStatus
+    enabled_plugins: Optional[list[str]] = None
+    progress: float
+    total_issues: int
+    error_count: int
+    warning_count: int
+    celery_task_id: Optional[str] = None
+    created_at: datetime
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    error_message: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class TaskDetailResponse(TaskResponse):
+    """校对任务详情（含问题列表）"""
+    issues: list["IssueResponse"] = []
+
+
+class TaskListResponse(BaseModel):
+    """校对任务列表响应"""
+    total: int
+    items: list[TaskResponse]
+
+
+# ==================== 校对问题 ====================
+
+class IssueResponse(BaseModel):
+    """校对问题响应"""
+    id: UUID
+    task_id: UUID
+    category: IssueCategory
+    severity: IssueSeverity
+    position_start: Optional[int] = None
+    position_end: Optional[int] = None
+    line_number: Optional[int] = None
+    context: Optional[str] = None
+    original_text: str
+    suggested_text: Optional[str] = None
+    description: str
+    rule_id: Optional[str] = None
+    plugin_name: str
+    confidence: float
+    action: IssueAction
+    user_comment: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class IssueActionRequest(BaseModel):
+    """问题操作请求"""
+    action: IssueAction = Field(..., description="操作类型")
+    comment: Optional[str] = Field(None, description="用户备注")
+
+
+class IssueBatchActionRequest(BaseModel):
+    """批量问题操作请求"""
+    issue_ids: list[UUID] = Field(..., description="问题ID列表")
+    action: IssueAction = Field(..., description="操作类型")
+    comment: Optional[str] = Field(None, description="用户备注")
+
+
+# ==================== 插件配置 ====================
+
+class PluginConfigResponse(BaseModel):
+    """插件配置响应"""
+    plugin_name: str
+    display_name: str
+    enabled: bool
+    priority: int
+    config: Optional[dict] = None
+    description: Optional[str] = None
+
+    model_config = {"from_attributes": True}
+
+
+class PluginConfigUpdateRequest(BaseModel):
+    """插件配置更新请求"""
+    enabled: Optional[bool] = None
+    priority: Optional[int] = None
+    config: Optional[dict] = None
+
+
+class PluginListResponse(BaseModel):
+    """插件列表响应"""
+    plugins: list[PluginConfigResponse]
+
+
+# ==================== 统计 ====================
+
+class TaskStatistics(BaseModel):
+    """校对任务统计"""
+    total_tasks: int = 0
+    completed_tasks: int = 0
+    total_issues: int = 0
+    issues_by_category: dict[str, int] = {}
+    issues_by_severity: dict[str, int] = {}
+    accepted_count: int = 0
+    ignored_count: int = 0
+    false_positive_count: int = 0
+
+
+# ==================== 通用 ====================
+
+class HealthResponse(BaseModel):
+    """健康检查响应"""
+    status: str = "ok"
+    version: str
+    database: str = "ok"
+    redis: str = "ok"
+    celery: str = "ok"
+
+
+class ErrorResponse(BaseModel):
+    """错误响应"""
+    code: int
+    message: str
+    detail: Optional[str] = None

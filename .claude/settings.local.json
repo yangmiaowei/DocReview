@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pip3:*)",
+      "Bash(python3:*)",
+      "Bash(mkdir:*)",
+      "Bash(for:*)",
+      "Bash(echo:*)",
+      "mcp__acp__Edit"
+    ],
+    "deny": []
+  }
+}

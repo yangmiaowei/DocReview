@@ -1,0 +1,43 @@
+# DocReview - 通用文档校对智能体
+# Python 依赖
+
+# Web 框架
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.18
+
+# 数据库
+sqlalchemy[asyncio]==2.0.36
+asyncpg==0.30.0
+alembic==1.14.1
+
+# Redis
+redis[hiredis]==5.2.1
+
+# Celery
+celery[redis]==5.4.0
+
+# 数据校验
+pydantic==2.10.4
+pydantic-settings==2.7.1
+
+# 文档解析
+python-docx==1.1.2
+pdfplumber==0.11.4
+
+# 大模型 API
+openai==1.58.1
+anthropic==0.42.0
+zhipuai==2.1.5.20250825
+
+# HTTP 客户端
+httpx==0.28.1
+
+# 工具
+python-dotenv==1.0.1
+
+# 测试
+pytest==8.3.4
+pytest-asyncio==0.25.0
+pytest-cov==6.0.0
+httpx==0.28.1
