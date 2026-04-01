@@ -9,6 +9,7 @@ celery_app = Celery(
     "docreview",
     broker=settings.CELERY_BROKER_URL,
     backend=settings.CELERY_RESULT_BACKEND,
+    include=["app.tasks.proofread_tasks"],
 )
 
 celery_app.conf.update(
