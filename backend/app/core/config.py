@@ -50,7 +50,7 @@ class Settings(BaseSettings):
 
     # 大模型配置
     LLM_PROVIDER: str = Field(
-        default="openai", description="大模型提供商: openai / claude / zhipu"
+        default="zhipu", description="大模型提供商: openai / claude / zhipu"
     )
     OPENAI_API_KEY: Optional[str] = None
     OPENAI_API_BASE: Optional[str] = None
