@@ -65,16 +65,16 @@ async def create_task(
         plugin_config=request.plugin_config,
     )
     db.add(task)
-    await db.flush()
+    await db.commit()
 
-    # 提交异步任务
+    # 提交异步任务（必须在 commit 之后，否则 worker 查不到这条记录）
     celery_task = execute_proofread_task.delay(
         task_id=str(task.id),
         text=doc.content,
         enabled_plugins=request.enabled_plugins,
     )
     task.celery_task_id = celery_task.id
-    await db.flush()
+    await db.commit()
 
     logger.info(f"校对任务创建成功: {task.id}")
     return TaskResponse.model_validate(task)
@@ -109,16 +109,16 @@ async def create_text_task(
         plugin_config=request.plugin_config,
     )
     db.add(task)
-    await db.flush()
+    await db.commit()
 
-    # 提交异步任务
+    # 提交异步任务（必须在 commit 之后，否则 worker 查不到这条记录）
     celery_task = execute_proofread_task.delay(
         task_id=str(task.id),
         text=request.text,
         enabled_plugins=request.enabled_plugins,
     )
     task.celery_task_id = celery_task.id
-    await db.flush()
+    await db.commit()
 
     logger.info(f"文本校对任务创建成功: {task.id}")
     return TaskResponse.model_validate(task)
