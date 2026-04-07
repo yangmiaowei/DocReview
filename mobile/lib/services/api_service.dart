@@ -5,11 +5,12 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 
+import '../config/env_config.dart';
 import '../models/models.dart';
 
 /// API 服务 - 与后端通信的核心服务层
 class ApiService extends ChangeNotifier {
-  String _baseUrl = 'http://10.0.2.2:8000/api/v1';
+  String _baseUrl = EnvConfig.apiBaseUrl;
 
   String get baseUrl => _baseUrl;
 
