@@ -79,6 +79,7 @@ class TaskResponse(BaseModel):
 
 class TaskDetailResponse(TaskResponse):
     """校对任务详情（含问题列表）"""
+    document_content: Optional[str] = None
     issues: list["IssueResponse"] = []
 
 

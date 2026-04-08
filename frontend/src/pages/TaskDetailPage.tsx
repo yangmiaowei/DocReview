@@ -1,12 +1,10 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Card,
-  Descriptions,
   Tag,
   Button,
   Space,
-  Table,
   Tooltip,
   message,
   Spin,
@@ -15,11 +13,12 @@ import {
   Col,
   Statistic,
   Select,
-  Modal,
-  Input,
   Popconfirm,
   Badge,
   Progress,
+  Collapse,
+  Empty,
+  Divider,
 } from 'antd';
 import {
   ArrowLeftOutlined,
@@ -31,20 +30,20 @@ import {
   StopOutlined,
   WarningOutlined,
   SafetyCertificateOutlined,
+  AimOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 
 import { taskApi, createSSEConnection } from '../services/api';
 import type { TaskDetail, ProofreadIssue, IssueCategory, IssueSeverity, IssueAction } from '../types';
 
-const { Title, Text, Paragraph } = Typography;
-const { TextArea } = Input;
+const { Title, Text } = Typography;
 
-const severityConfig: Record<IssueSeverity, { color: string; icon: React.ReactNode; label: string }> = {
-  error: { color: 'red', icon: <CloseCircleOutlined />, label: '错误' },
-  warning: { color: 'orange', icon: <ExclamationCircleOutlined />, label: '警告' },
-  info: { color: 'blue', icon: <InfoCircleOutlined />, label: '信息' },
-  suggestion: { color: 'green', icon: <CheckCircleOutlined />, label: '建议' },
+const severityConfig: Record<IssueSeverity, { color: string; bgColor: string; icon: React.ReactNode; label: string }> = {
+  error: { color: '#ff4d4f', bgColor: '#fff1f0', icon: <CloseCircleOutlined />, label: '错误' },
+  warning: { color: '#faad14', bgColor: '#fffbe6', icon: <ExclamationCircleOutlined />, label: '警告' },
+  info: { color: '#1890ff', bgColor: '#e6f7ff', icon: <InfoCircleOutlined />, label: '信息' },
+  suggestion: { color: '#52c41a', bgColor: '#f6ffed', icon: <CheckCircleOutlined />, label: '建议' },
 };
 
 const categoryLabels: Record<IssueCategory, string> = {
@@ -72,8 +71,9 @@ export default function TaskDetailPage() {
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>();
-  const [severityFilter, setSeverityFilter] = useState<string | undefined>();
-  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [highlightedIssueId, setHighlightedIssueId] = useState<string | null>(null);
+  const documentRef = useRef<HTMLDivElement>(null);
+  const issueRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
 
   const fetchTask = async () => {
     if (!taskId) return;
@@ -92,7 +92,6 @@ export default function TaskDetailPage() {
     fetchTask();
   }, [taskId]);
 
-  // SSE 进度监听
   useEffect(() => {
     if (!task || !taskId || task.status !== 'processing') return;
 
@@ -122,18 +121,6 @@ export default function TaskDetailPage() {
     }
   };
 
-  const handleBatchAction = async (action: IssueAction) => {
-    if (!taskId || selectedRowKeys.length === 0) return;
-    try {
-      await taskApi.batchUpdateIssueAction(taskId, selectedRowKeys, action);
-      message.success(`已批量${actionConfig[action].label} ${selectedRowKeys.length} 个问题`);
-      setSelectedRowKeys([]);
-      fetchTask();
-    } catch {
-      message.error('批量操作失败');
-    }
-  };
-
   const handleConfirm = async () => {
     if (!taskId) return;
     try {
@@ -149,126 +136,95 @@ export default function TaskDetailPage() {
     if (!task) return [];
     return task.issues.filter((issue) => {
       if (categoryFilter && issue.category !== categoryFilter) return false;
-      if (severityFilter && issue.severity !== severityFilter) return false;
       return true;
     });
-  }, [task, categoryFilter, severityFilter]);
+  }, [task, categoryFilter]);
 
-  const columns = [
-    {
-      title: '严重程度',
-      dataIndex: 'severity',
-      key: 'severity',
-      width: 100,
-      render: (severity: IssueSeverity) => {
-        const config = severityConfig[severity];
-        return <Tag color={config.color} icon={config.icon}>{config.label}</Tag>;
-      },
-    },
-    {
-      title: '分类',
-      dataIndex: 'category',
-      key: 'category',
-      width: 100,
-      render: (cat: IssueCategory) => <Tag>{categoryLabels[cat] || cat}</Tag>,
-    },
-    {
-      title: '原始文本',
-      dataIndex: 'original_text',
-      key: 'original_text',
-      width: 150,
-      render: (text: string) => (
-        <Text type="danger" style={{ fontWeight: 500 }}>
-          {text.length > 30 ? text.slice(0, 30) + '...' : text}
-        </Text>
-      ),
-    },
-    {
-      title: '建议修改',
-      dataIndex: 'suggested_text',
-      key: 'suggested_text',
-      width: 150,
-      render: (text: string | null) =>
-        text ? (
-          <Text type="success" style={{ fontWeight: 500 }}>
-            {text.length > 30 ? text.slice(0, 30) + '...' : text}
-          </Text>
-        ) : (
-          <Text type="secondary">-</Text>
-        ),
-    },
-    {
-      title: '问题描述',
-      dataIndex: 'description',
-      key: 'description',
-      ellipsis: true,
-      render: (desc: string) => (
-        <Tooltip title={desc}>
-          <span>{desc}</span>
+  const issuesByCategory = useMemo(() => {
+    const grouped: Record<string, ProofreadIssue[]> = {};
+    filteredIssues.forEach((issue) => {
+      if (!grouped[issue.category]) {
+        grouped[issue.category] = [];
+      }
+      grouped[issue.category].push(issue);
+    });
+    return grouped;
+  }, [filteredIssues]);
+
+  const scrollToIssue = useCallback((issueId: string) => {
+    setHighlightedIssueId(issueId);
+    const element = issueRefs.current.get(issueId);
+    if (element && documentRef.current) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => setHighlightedIssueId(null), 2000);
+    }
+  }, []);
+
+  const renderDocumentContent = useMemo(() => {
+    if (!task?.document_content) return null;
+
+    const content = task.document_content;
+    const issuesWithPositions = filteredIssues
+      .filter((i) => i.position_start !== null && i.position_end !== null)
+      .sort((a, b) => (a.position_start ?? 0) - (b.position_start ?? 0));
+
+    if (issuesWithPositions.length === 0) {
+      return <Text style={{ whiteSpace: 'pre-wrap' }}>{content}</Text>;
+    }
+
+    const elements: React.ReactNode[] = [];
+    let lastIndex = 0;
+
+    issuesWithPositions.forEach((issue, idx) => {
+      const start = issue.position_start!;
+      const end = issue.position_end!;
+
+      if (start > lastIndex) {
+        elements.push(
+          <span key={`text-${idx}`}>{content.slice(lastIndex, start)}</span>
+        );
+      }
+
+      const config = severityConfig[issue.severity];
+      const isHighlighted = highlightedIssueId === issue.id;
+
+      elements.push(
+        <Tooltip
+          key={`issue-${issue.id}`}
+          title={
+            <div>
+              <div><strong>{categoryLabels[issue.category]}</strong></div>
+              <div>{issue.description}</div>
+              {issue.suggested_text && <div>建议：{issue.suggested_text}</div>}
+            </div>
+          }
+        >
+          <span
+            ref={(el) => {
+              if (el) issueRefs.current.set(issue.id, el);
+            }}
+            style={{
+              backgroundColor: isHighlighted ? '#ffe58f' : config.bgColor,
+              color: config.color,
+              borderBottom: `2px solid ${config.color}`,
+              cursor: 'pointer',
+              transition: 'background-color 0.3s',
+            }}
+          >
+            {content.slice(start, end)}
+          </span>
         </Tooltip>
-      ),
-    },
-    {
-      title: '位置',
-      key: 'position',
-      width: 80,
-      render: (_: unknown, record: ProofreadIssue) =>
-        record.line_number ? `第${record.line_number}行` : '-',
-    },
-    {
-      title: '置信度',
-      dataIndex: 'confidence',
-      key: 'confidence',
-      width: 80,
-      render: (val: number) => `${Math.round(val * 100)}%`,
-    },
-    {
-      title: '状态',
-      dataIndex: 'action',
-      key: 'action',
-      width: 90,
-      render: (action: IssueAction) => {
-        const config = actionConfig[action];
-        return <Tag color={config.color}>{config.label}</Tag>;
-      },
-    },
-    {
-      title: '操作',
-      key: 'actions',
-      width: 200,
-      render: (_: unknown, record: ProofreadIssue) => (
-        <Space size="small">
-          <Tooltip title="采纳建议">
-            <Button
-              type="link"
-              size="small"
-              icon={<CheckOutlined />}
-              onClick={() => handleAction(record.id, 'accepted')}
-              disabled={record.action === 'accepted'}
-            />
-          </Tooltip>
-          <Tooltip title="忽略">
-            <Button
-              type="link"
-              size="small"
-              icon={<StopOutlined />}
-              onClick={() => handleAction(record.id, 'ignored')}
-              disabled={record.action === 'ignored'}
-            />
-          </Tooltip>
-          <Tooltip title="标记误报">
-            <Button
-              type="link"
-              size="small"
-              icon={<WarningOutlined />}
-              onClick={() => handleAction(record.id, 'false_positive')}
-              disabled={record.action === 'false_positive'}
-            />
-          </Tooltip>
-        </Space>
-      ),
-    },
-  ];
+      );
+
+      lastIndex = end;
+    });
+
+    if (lastIndex < content.length) {
+      elements.push(<span key="text-end">{content.slice(lastIndex)}</span>);
+    }
+
+    return <Text style={{ whiteSpace: 'pre-wrap' }}>{elements}</Text>;
+  }, [task?.document_content, filteredIssues, highlightedIssueId]);
 
   if (loading) {
     return (
@@ -283,20 +239,26 @@ export default function TaskDetailPage() {
   }
 
   return (
-    <div>
+    <div style={{ height: 'calc(100vh - 64px)', display: 'flex', flexDirection: 'column' }}>
       <Space style={{ marginBottom: 16 }}>
         <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/tasks')}>
           返回列表
         </Button>
+        {task.status === 'completed' && (
+          <Popconfirm title="确认所有校对结果？" onConfirm={handleConfirm}>
+            <Button type="primary" icon={<SafetyCertificateOutlined />}>
+              确认结果
+            </Button>
+          </Popconfirm>
+        )}
       </Space>
 
-      {/* 任务概览 */}
-      <Card style={{ marginBottom: 16 }}>
+      <Card style={{ marginBottom: 16 }} size="small">
         <Row gutter={24}>
-          <Col span={6}>
+          <Col span={4}>
             <Statistic title="总问题数" value={task.total_issues} />
           </Col>
-          <Col span={6}>
+          <Col span={4}>
             <Statistic
               title="错误"
               value={task.error_count}
@@ -304,7 +266,7 @@ export default function TaskDetailPage() {
               prefix={<CloseCircleOutlined />}
             />
           </Col>
-          <Col span={6}>
+          <Col span={4}>
             <Statistic
               title="警告"
               value={task.warning_count}
@@ -312,12 +274,23 @@ export default function TaskDetailPage() {
               prefix={<ExclamationCircleOutlined />}
             />
           </Col>
-          <Col span={6}>
+          <Col span={4}>
             <Statistic
               title="进度"
               value={Math.round(task.progress)}
               suffix="%"
             />
+          </Col>
+          <Col span={4}>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              <Text type="secondary" style={{ fontSize: 12, marginBottom: 4 }}>状态</Text>
+              <Tag color={task.status === 'completed' ? 'success' : task.status === 'failed' ? 'error' : 'processing'}>
+                {task.status}
+              </Tag>
+            </div>
+          </Col>
+          <Col span={4}>
+            <Text type="secondary">{dayjs(task.created_at).format('YYYY-MM-DD HH:mm')}</Text>
           </Col>
         </Row>
         {task.status === 'processing' && (
@@ -325,111 +298,149 @@ export default function TaskDetailPage() {
         )}
       </Card>
 
-      {/* 任务信息 */}
-      <Card style={{ marginBottom: 16 }} size="small">
-        <Descriptions column={3} size="small">
-          <Descriptions.Item label="任务ID">
-            <Text copyable style={{ fontFamily: 'monospace' }}>{task.id}</Text>
-          </Descriptions.Item>
-          <Descriptions.Item label="状态">
-            <Tag color={task.status === 'completed' ? 'success' : task.status === 'failed' ? 'error' : 'processing'}>
-              {task.status}
-            </Tag>
-          </Descriptions.Item>
-          <Descriptions.Item label="创建时间">
-            {dayjs(task.created_at).format('YYYY-MM-DD HH:mm:ss')}
-          </Descriptions.Item>
-          {task.started_at && (
-            <Descriptions.Item label="开始时间">
-              {dayjs(task.started_at).format('YYYY-MM-DD HH:mm:ss')}
-            </Descriptions.Item>
-          )}
-          {task.completed_at && (
-            <Descriptions.Item label="完成时间">
-              {dayjs(task.completed_at).format('YYYY-MM-DD HH:mm:ss')}
-            </Descriptions.Item>
-          )}
-          {task.error_message && (
-            <Descriptions.Item label="错误信息" span={3}>
-              <Text type="danger">{task.error_message}</Text>
-            </Descriptions.Item>
-          )}
-        </Descriptions>
-      </Card>
+      <div style={{ flex: 1, display: 'flex', gap: 16, overflow: 'hidden' }}>
+        <Card
+          title="文档内容"
+          style={{ flex: '1 1 60%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+          bodyStyle={{ flex: 1, overflow: 'auto', padding: 16 }}
+        >
+          <div ref={documentRef}>{renderDocumentContent}</div>
+        </Card>
 
-      {/* 问题列表 */}
-      <Card
-        title={
-          <Space>
-            <span>校对问题列表</span>
-            <Badge count={filteredIssues.length} style={{ backgroundColor: '#1890ff' }} />
-          </Space>
-        }
-        extra={
-          <Space>
+        <Card
+          title={
+            <Space>
+              <span>错误列表</span>
+              <Badge count={filteredIssues.length} style={{ backgroundColor: '#1890ff' }} />
+            </Space>
+          }
+          extra={
             <Select
-              placeholder="分类筛选"
+              placeholder="按分类筛选"
               allowClear
-              style={{ width: 130 }}
+              style={{ width: 140 }}
               value={categoryFilter}
               onChange={setCategoryFilter}
               options={Object.entries(categoryLabels).map(([k, v]) => ({ value: k, label: v }))}
             />
-            <Select
-              placeholder="严重程度"
-              allowClear
-              style={{ width: 120 }}
-              value={severityFilter}
-              onChange={setSeverityFilter}
-              options={Object.entries(severityConfig).map(([k, v]) => ({ value: k, label: v.label }))}
-            />
-            {task.status === 'completed' && (
-              <Popconfirm title="确认所有校对结果？" onConfirm={handleConfirm}>
-                <Button type="primary" icon={<SafetyCertificateOutlined />}>
-                  确认结果
-                </Button>
-              </Popconfirm>
-            )}
-          </Space>
-        }
-      >
-        {selectedRowKeys.length > 0 && (
-          <div style={{ marginBottom: 16, padding: '8px 16px', background: '#e6f7ff', borderRadius: 4 }}>
-            <Space>
-              <span>已选择 {selectedRowKeys.length} 项</span>
-              <Button size="small" type="primary" onClick={() => handleBatchAction('accepted')}>
-                批量采纳
-              </Button>
-              <Button size="small" onClick={() => handleBatchAction('ignored')}>
-                批量忽略
-              </Button>
-              <Button size="small" danger onClick={() => handleBatchAction('false_positive')}>
-                批量标记误报
-              </Button>
-              <Button size="small" type="link" onClick={() => setSelectedRowKeys([])}>
-                取消选择
-              </Button>
-            </Space>
-          </div>
-        )}
-
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={filteredIssues}
-          rowSelection={{
-            selectedRowKeys,
-            onChange: (keys) => setSelectedRowKeys(keys as string[]),
-          }}
-          pagination={{
-            pageSize: 20,
-            showTotal: (total) => `共 ${total} 个问题`,
-            showSizeChanger: true,
-          }}
-          scroll={{ x: 1200 }}
-          rowClassName={(record) => `issue-${record.severity}`}
-        />
-      </Card>
+          }
+          style={{ flex: '1 1 40%', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+          bodyStyle={{ flex: 1, overflow: 'auto', padding: '8px 16px' }}
+        >
+          {filteredIssues.length === 0 ? (
+            <Empty description="暂无问题" style={{ marginTop: 60 }} />
+          ) : (
+            <Collapse
+              accordion={false}
+              defaultActiveKey={Object.keys(issuesByCategory)}
+              style={{ border: 'none', background: 'transparent' }}
+            >
+              {Object.entries(issuesByCategory).map(([category, issues]) => (
+                <Collapse.Panel
+                  key={category}
+                  header={
+                    <Space>
+                      <Tag>{categoryLabels[category as IssueCategory] || category}</Tag>
+                      <Badge count={issues.length} style={{ backgroundColor: '#999' }} />
+                    </Space>
+                  }
+                  style={{ marginBottom: 8 }}
+                >
+                  {issues.map((issue) => (
+                    <Card
+                      key={issue.id}
+                      size="small"
+                      style={{
+                        marginBottom: 8,
+                        borderLeft: `3px solid ${severityConfig[issue.severity].color}`,
+                        cursor: 'pointer',
+                      }}
+                      onClick={() => {
+                        if (issue.position_start !== null) {
+                          scrollToIssue(issue.id);
+                        }
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                        <div style={{ flex: 1, marginRight: 8 }}>
+                          <Space size={4}>
+                            <Tag color={severityConfig[issue.severity].color} style={{ margin: 0 }}>
+                              {severityConfig[issue.severity].label}
+                            </Tag>
+                            <Tag color={actionConfig[issue.action].color}>
+                              {actionConfig[issue.action].label}
+                            </Tag>
+                            {issue.position_start !== null && (
+                              <Tooltip title="点击定位">
+                                <AimOutlined style={{ color: '#1890ff' }} />
+                              </Tooltip>
+                            )}
+                          </Space>
+                          <div style={{ marginTop: 4 }}>
+                            <Text type="danger" strong>
+                              {issue.original_text.length > 20 ? issue.original_text.slice(0, 20) + '...' : issue.original_text}
+                            </Text>
+                            {issue.suggested_text && (
+                              <>
+                                <Text> → </Text>
+                                <Text type="success" strong>
+                                  {issue.suggested_text.length > 20 ? issue.suggested_text.slice(0, 20) + '...' : issue.suggested_text}
+                                </Text>
+                              </>
+                            )}
+                          </div>
+                          <Text type="secondary" style={{ fontSize: 12 }}>
+                            {issue.description}
+                          </Text>
+                        </div>
+                        <Space size={0}>
+                          <Tooltip title="采纳">
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<CheckOutlined />}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAction(issue.id, 'accepted');
+                              }}
+                              disabled={issue.action === 'accepted'}
+                              style={{ color: issue.action === 'accepted' ? '#52c41a' : undefined }}
+                            />
+                          </Tooltip>
+                          <Tooltip title="忽略">
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<StopOutlined />}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAction(issue.id, 'ignored');
+                              }}
+                              disabled={issue.action === 'ignored'}
+                            />
+                          </Tooltip>
+                          <Tooltip title="误报">
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<WarningOutlined />}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAction(issue.id, 'false_positive');
+                              }}
+                              disabled={issue.action === 'false_positive'}
+                            />
+                          </Tooltip>
+                        </Space>
+                      </div>
+                    </Card>
+                  ))}
+                </Collapse.Panel>
+              ))}
+            </Collapse>
+          )}
+        </Card>
+      </div>
     </div>
   );
 }

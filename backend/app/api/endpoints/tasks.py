@@ -167,7 +167,7 @@ async def get_task(
     task_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ):
-    """获取校对任务详情，包含所有校对问题"""
+    """获取校对任务详情，包含所有校对问题和文档内容"""
     stmt = (
         select(ProofreadTask)
         .options(selectinload(ProofreadTask.issues))
@@ -179,8 +179,13 @@ async def get_task(
     if not task:
         raise HTTPException(status_code=404, detail="任务不存在")
 
+    doc_stmt = select(Document).where(Document.id == task.document_id)
+    doc_result = await db.execute(doc_stmt)
+    doc = doc_result.scalar_one_or_none()
+
     return TaskDetailResponse(
         **TaskResponse.model_validate(task).model_dump(),
+        document_content=doc.content if doc else None,
         issues=[IssueResponse.model_validate(i) for i in task.issues],
     )
 

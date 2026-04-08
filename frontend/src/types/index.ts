@@ -63,6 +63,7 @@ export interface ProofreadIssue {
 }
 
 export interface TaskDetail extends ProofreadTask {
+  document_content?: string;
   issues: ProofreadIssue[];
 }
 
