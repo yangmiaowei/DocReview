@@ -109,6 +109,7 @@ class IssueResponse(BaseModel):
     confidence: float
     action: IssueAction
     user_comment: Optional[str] = None
+    edited_text: Optional[str] = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -118,6 +119,11 @@ class IssueActionRequest(BaseModel):
     """问题操作请求"""
     action: IssueAction = Field(..., description="操作类型")
     comment: Optional[str] = Field(None, description="用户备注")
+
+
+class IssueEditRequest(BaseModel):
+    """问题编辑请求"""
+    edited_text: str = Field(..., min_length=1, description="用户编辑后的文本")
 
 
 class IssueBatchActionRequest(BaseModel):

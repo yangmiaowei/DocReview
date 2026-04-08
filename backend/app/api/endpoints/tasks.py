@@ -1,11 +1,13 @@
 """
 校对任务 API
 """
+import os
 import uuid
 from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -27,6 +29,7 @@ from app.schemas.schemas import (
     TaskListResponse,
     IssueResponse,
     IssueActionRequest,
+    IssueEditRequest,
     IssueBatchActionRequest,
     TaskStatistics,
 )
@@ -363,3 +366,94 @@ async def list_task_issues(
     issues = result.scalars().all()
 
     return [IssueResponse.model_validate(i) for i in issues]
+
+
+@router.put(
+    "/{task_id}/issues/{issue_id}/edit",
+    response_model=IssueResponse,
+    summary="编辑校对问题",
+    description="用户自定义编辑问题的修改文本",
+)
+async def edit_issue(
+    task_id: uuid.UUID,
+    issue_id: uuid.UUID,
+    request: IssueEditRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """编辑校对问题"""
+    stmt = select(ProofreadIssue).where(
+        ProofreadIssue.id == issue_id,
+        ProofreadIssue.task_id == task_id,
+    )
+    result = await db.execute(stmt)
+    issue = result.scalar_one_or_none()
+
+    if not issue:
+        raise HTTPException(status_code=404, detail="问题不存在")
+
+    issue.action = IssueAction.EDITED
+    issue.edited_text = request.edited_text
+    await db.flush()
+
+    return IssueResponse.model_validate(issue)
+
+
+@router.get(
+    "/{task_id}/export",
+    summary="导出修改后的文档",
+    description="导出应用所有修改后的文档，保持原格式",
+)
+async def export_document(
+    task_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    """导出修改后的文档"""
+    from app.services.exporters.document_exporter import DocumentExporter
+
+    stmt = (
+        select(ProofreadTask)
+        .options(selectinload(ProofreadTask.issues))
+        .where(ProofreadTask.id == task_id)
+    )
+    result = await db.execute(stmt)
+    task = result.scalar_one_or_none()
+
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+
+    if task.status not in (TaskStatus.COMPLETED, TaskStatus.CONFIRMED):
+        raise HTTPException(
+            status_code=400,
+            detail="只有已完成或已确认的任务才能导出",
+        )
+
+    doc_stmt = select(Document).where(Document.id == task.document_id)
+    doc_result = await db.execute(doc_stmt)
+    doc = doc_result.scalar_one_or_none()
+
+    if not doc:
+        raise HTTPException(status_code=404, detail="文档不存在")
+
+    if not doc.file_path or not os.path.exists(doc.file_path):
+        raise HTTPException(status_code=404, detail="原始文件不存在")
+
+    issues = sorted(
+        [i for i in task.issues if i.action in (IssueAction.ACCEPTED, IssueAction.EDITED)],
+        key=lambda x: x.position_start or 0,
+        reverse=True,
+    )
+
+    try:
+        exporter = DocumentExporter()
+        output_path = await exporter.export(doc.file_path, doc.content, issues)
+    except Exception as e:
+        logger.error(f"导出文档失败: {e}")
+        raise HTTPException(status_code=500, detail=f"导出失败: {str(e)}")
+
+    filename = os.path.splitext(doc.filename)[0] + "_校对后" + os.path.splitext(doc.file_path)[1]
+
+    return FileResponse(
+        path=output_path,
+        filename=filename,
+        media_type="application/octet-stream",
+    )

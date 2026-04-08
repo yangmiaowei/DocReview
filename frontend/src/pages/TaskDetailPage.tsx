@@ -19,6 +19,8 @@ import {
   Collapse,
   Empty,
   Divider,
+  Modal,
+  Input,
 } from 'antd';
 import {
   ArrowLeftOutlined,
@@ -31,6 +33,8 @@ import {
   WarningOutlined,
   SafetyCertificateOutlined,
   AimOutlined,
+  EditOutlined,
+  DownloadOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 
@@ -63,6 +67,7 @@ const actionConfig: Record<IssueAction, { color: string; label: string }> = {
   accepted: { color: 'success', label: '已采纳' },
   ignored: { color: 'warning', label: '已忽略' },
   false_positive: { color: 'purple', label: '误报' },
+  edited: { color: 'processing', label: '已编辑' },
 };
 
 export default function TaskDetailPage() {
@@ -74,6 +79,10 @@ export default function TaskDetailPage() {
   const [highlightedIssueId, setHighlightedIssueId] = useState<string | null>(null);
   const documentRef = useRef<HTMLDivElement>(null);
   const issueRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
+  const [editModalVisible, setEditModalVisible] = useState(false);
+  const [editingIssue, setEditingIssue] = useState<ProofreadIssue | null>(null);
+  const [editText, setEditText] = useState('');
+  const [exporting, setExporting] = useState(false);
 
   const fetchTask = async () => {
     if (!taskId) return;
@@ -129,6 +138,46 @@ export default function TaskDetailPage() {
       fetchTask();
     } catch {
       message.error('确认失败');
+    }
+  };
+
+  const handleEdit = (issue: ProofreadIssue) => {
+    setEditingIssue(issue);
+    setEditText(issue.edited_text || issue.suggested_text || issue.original_text);
+    setEditModalVisible(true);
+  };
+
+  const handleEditSave = async () => {
+    if (!taskId || !editingIssue) return;
+    try {
+      await taskApi.editIssue(taskId, editingIssue.id, editText);
+      message.success('编辑成功');
+      setEditModalVisible(false);
+      setEditingIssue(null);
+      fetchTask();
+    } catch {
+      message.error('编辑失败');
+    }
+  };
+
+  const handleExport = async () => {
+    if (!taskId) return;
+    setExporting(true);
+    try {
+      const blob = await taskApi.exportDocument(taskId);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `校对文档_${taskId}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      message.success('导出成功');
+    } catch {
+      message.error('导出失败');
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -250,6 +299,16 @@ export default function TaskDetailPage() {
               确认结果
             </Button>
           </Popconfirm>
+        )}
+        {task.status === 'confirmed' && (
+          <Button
+            type="primary"
+            icon={<DownloadOutlined />}
+            onClick={handleExport}
+            loading={exporting}
+          >
+            导出文档
+          </Button>
         )}
       </Space>
 
@@ -431,6 +490,18 @@ export default function TaskDetailPage() {
                               disabled={issue.action === 'false_positive'}
                             />
                           </Tooltip>
+                          <Tooltip title="编辑">
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<EditOutlined />}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleEdit(issue);
+                              }}
+                              style={{ color: issue.action === 'edited' ? '#1890ff' : undefined }}
+                            />
+                          </Tooltip>
                         </Space>
                       </div>
                     </Card>
@@ -441,6 +512,42 @@ export default function TaskDetailPage() {
           )}
         </Card>
       </div>
+
+      <Modal
+        title="编辑修改内容"
+        open={editModalVisible}
+        onOk={handleEditSave}
+        onCancel={() => {
+          setEditModalVisible(false);
+          setEditingIssue(null);
+        }}
+        okText="保存"
+        cancelText="取消"
+      >
+        {editingIssue && (
+          <div>
+            <div style={{ marginBottom: 16 }}>
+              <Text type="secondary">原文：</Text>
+              <Text strong>{editingIssue.original_text}</Text>
+            </div>
+            {editingIssue.suggested_text && (
+              <div style={{ marginBottom: 16 }}>
+                <Text type="secondary">建议：</Text>
+                <Text type="success" strong>{editingIssue.suggested_text}</Text>
+              </div>
+            )}
+            <div>
+              <Text type="secondary">修改为：</Text>
+              <Input.TextArea
+                value={editText}
+                onChange={(e) => setEditText(e.target.value)}
+                rows={3}
+                placeholder="请输入修改后的文本"
+              />
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

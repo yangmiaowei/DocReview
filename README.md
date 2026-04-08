@@ -145,26 +145,74 @@ pytest tests/ -v --cov=app
 
 ## API 接口概览
 
+### 文档管理
+
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/v1/documents/upload` | 上传文档 |
+| POST | `/api/v1/documents/upload` | 上传文档（支持 docx/pdf/txt/md） |
 | GET | `/api/v1/documents` | 文档列表 |
 | GET | `/api/v1/documents/{id}` | 文档详情 |
 | DELETE | `/api/v1/documents/{id}` | 删除文档 |
-| POST | `/api/v1/tasks` | 创建校对任务 |
-| POST | `/api/v1/tasks/text` | 直接文本校对 |
-| GET | `/api/v1/tasks` | 任务列表 |
-| GET | `/api/v1/tasks/{id}` | 任务详情（含问题） |
-| POST | `/api/v1/tasks/{id}/confirm` | 确认校对结果 |
-| GET | `/api/v1/tasks/{id}/statistics` | 任务统计 |
-| GET | `/api/v1/tasks/{id}/issues` | 问题列表（可筛选） |
-| PUT | `/api/v1/tasks/{id}/issues/{issue_id}/action` | 操作单个问题 |
+
+### 校对任务
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/api/v1/tasks` | 创建校对任务（基于已上传文档） |
+| POST | `/api/v1/tasks/text` | 直接文本校对（无需上传文档） |
+| GET | `/api/v1/tasks` | 任务列表（支持状态筛选） |
+| GET | `/api/v1/tasks/{id}` | 任务详情（含文档内容和问题列表） |
+| POST | `/api/v1/tasks/{id}/confirm` | 确认校对结果（状态：completed → confirmed） |
+| GET | `/api/v1/tasks/{id}/statistics` | 任务统计信息 |
+| GET | `/api/v1/tasks/{id}/export` | 导出修改后的文档（保持原格式） |
+
+### 校对问题
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/v1/tasks/{id}/issues` | 问题列表（支持分类/严重程度/操作状态筛选） |
+| PUT | `/api/v1/tasks/{id}/issues/{issue_id}/action` | 操作单个问题（采纳/忽略/误报） |
+| PUT | `/api/v1/tasks/{id}/issues/{issue_id}/edit` | 编辑问题（自定义修改文本） |
 | PUT | `/api/v1/tasks/{id}/issues/batch-action` | 批量操作问题 |
+
+### 插件管理
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
 | GET | `/api/v1/plugins` | 插件列表 |
 | GET | `/api/v1/plugins/{name}` | 插件详情 |
-| PUT | `/api/v1/plugins/{name}` | 更新插件配置 |
-| GET | `/api/v1/sse/tasks/{id}/progress` | SSE 实时进度 |
+| PUT | `/api/v1/plugins/{name}` | 更新插件配置（启用/禁用/优先级） |
+
+### 实时通信
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/v1/sse/tasks/{id}/progress` | SSE 实时进度推送 |
 | GET | `/health` | 健康检查 |
+
+---
+
+## 问题操作说明
+
+每个校对问题支持以下操作：
+
+| 操作 | 说明 |
+|------|------|
+| `accepted` | 采纳建议，导出时使用 `suggested_text` 替换原文 |
+| `ignored` | 忽略问题，导出时保持原文不变 |
+| `false_positive` | 标记为误报，导出时保持原文不变 |
+| `edited` | 自定义编辑，导出时使用 `edited_text` 替换原文 |
+
+---
+
+## 文档导出说明
+
+- 导出格式：保持用户上传文档的原始格式（docx/txt/md）
+- 导出时机：任务状态为 `completed` 或 `confirmed` 时可导出
+- 修改应用规则：
+  - `accepted` 问题 → 使用 `suggested_text` 替换
+  - `edited` 问题 → 使用 `edited_text` 替换
+  - 其他状态 → 保持原文不变
 
 完整 API 文档请访问 `http://localhost:8000/docs`（Swagger UI）
 

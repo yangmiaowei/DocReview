@@ -142,6 +142,25 @@ export const taskApi = {
     );
     return data;
   },
+
+  editIssue: async (
+    taskId: string,
+    issueId: string,
+    editedText: string,
+  ): Promise<ProofreadIssue> => {
+    const { data } = await api.put<ProofreadIssue>(
+      `/tasks/${taskId}/issues/${issueId}/edit`,
+      { edited_text: editedText },
+    );
+    return data;
+  },
+
+  exportDocument: async (taskId: string): Promise<Blob> => {
+    const { data } = await api.get(`/tasks/${taskId}/export`, {
+      responseType: 'blob',
+    });
+    return data;
+  },
 };
 
 // ==================== 插件 ====================

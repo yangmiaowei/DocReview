@@ -14,7 +14,7 @@ export type IssueCategory =
   | 'collocation'
   | 'political'
   | 'ideology';
-export type IssueAction = 'pending' | 'accepted' | 'ignored' | 'false_positive';
+export type IssueAction = 'pending' | 'accepted' | 'ignored' | 'false_positive' | 'edited';
 
 export interface Document {
   id: string;
@@ -59,6 +59,7 @@ export interface ProofreadIssue {
   confidence: number;
   action: IssueAction;
   user_comment: string | null;
+  edited_text: string | null;
   created_at: string;
 }
 

@@ -62,6 +62,7 @@ class IssueAction(str, PyEnum):
     ACCEPTED = "accepted"        # 采纳
     IGNORED = "ignored"          # 忽略
     FALSE_POSITIVE = "false_positive"  # 误报
+    EDITED = "edited"            # 已编辑
 
 
 class Document(Base):
@@ -168,6 +169,7 @@ class ProofreadIssue(Base):
         Enum(IssueAction), default=IssueAction.PENDING, nullable=False, comment="用户操作"
     )
     user_comment = Column(Text, nullable=True, comment="用户备注")
+    edited_text = Column(Text, nullable=True, comment="用户编辑后的文本")
 
     created_at = Column(
         DateTime(timezone=True),
