@@ -228,6 +228,11 @@ export default function TaskDetailPage() {
       const start = issue.position_start!;
       const end = issue.position_end!;
 
+      // 跳过与前一个 issue 重叠的情况（防御性编程）
+      if (start < lastIndex) {
+        return;
+      }
+
       if (start > lastIndex) {
         elements.push(
           <span key={`text-${idx}`}>{content.slice(lastIndex, start)}</span>

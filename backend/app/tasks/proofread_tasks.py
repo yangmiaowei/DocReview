@@ -4,9 +4,11 @@
 import asyncio
 import json
 from datetime import datetime, timezone
+from typing import List
 from uuid import UUID
 
 from app.core.logging import get_logger
+from app.services.pipeline import ProofreadIssueDTO
 from app.tasks.celery_app import celery_app
 
 logger = get_logger(__name__)
@@ -19,6 +21,73 @@ def _run_async(coro):
         return loop.run_until_complete(coro)
     finally:
         loop.close()
+
+
+def _deduplicate_issues(issues: List[ProofreadIssueDTO]) -> List[ProofreadIssueDTO]:
+    """
+    去重并合并重叠的 issues
+    
+    策略：
+    1. 完全相同位置的 issues：保留置信度最高的
+    2. 部分重叠的 issues：保留范围更大或置信度更高的
+    3. 无重叠的 issues：保留
+    """
+    if not issues:
+        return issues
+    
+    # 过滤掉无效位置的 issues
+    valid_issues = [
+        i for i in issues 
+        if i.position_start is not None and i.position_end is not None
+    ]
+    no_pos_issues = [
+        i for i in issues 
+        if i.position_start is None or i.position_end is None
+    ]
+    
+    if not valid_issues:
+        return issues
+    
+    # 按起始位置排序
+    valid_issues.sort(key=lambda x: (x.position_start, -(x.position_end - x.position_start)))
+    
+    deduplicated = []
+    
+    for current in valid_issues:
+        if not deduplicated:
+            deduplicated.append(current)
+            continue
+        
+        last = deduplicated[-1]
+        
+        # 检查是否重叠
+        if current.position_start < last.position_end:
+            # 存在重叠
+            # 选择保留策略：优先保留范围更大的，其次置信度更高的
+            current_len = current.position_end - current.position_start
+            last_len = last.position_end - last.position_start
+            
+            should_replace = False
+            
+            if current_len > last_len:
+                should_replace = True
+            elif current_len == last_len and current.confidence > last.confidence:
+                should_replace = True
+            elif current.severity.value == "error" and last.severity.value != "error":
+                should_replace = True
+            
+            if should_replace:
+                deduplicated[-1] = current
+            # 否则保留 last，丢弃 current
+        else:
+            # 无重叠，直接添加
+            deduplicated.append(current)
+    
+    # 合并无位置信息和去重后的 issues
+    result = deduplicated + no_pos_issues
+    logger.info(f"Issue 去重：原始 {len(issues)} 个，去重后 {len(result)} 个")
+    
+    return result
 
 
 def _create_task_session_factory():
@@ -131,11 +200,14 @@ def execute_proofread_task(self, task_id: str, text: str, enabled_plugins: list[
                         context, enabled_plugins=enabled_plugins
                     )
 
+                    # 去重并合并重叠的 issues
+                    deduplicated_issues = _deduplicate_issues(context.issues)
+
                     # 保存校对结果
                     error_count = 0
                     warning_count = 0
 
-                    for issue_dto in context.issues:
+                    for issue_dto in deduplicated_issues:
                         issue = ProofreadIssue(
                             task_id=UUID(task_id),
                             category=issue_dto.category,
@@ -162,13 +234,13 @@ def execute_proofread_task(self, task_id: str, text: str, enabled_plugins: list[
                     task.status = TaskStatus.COMPLETED
                     task.completed_at = datetime.now(timezone.utc)
                     task.progress = 100.0
-                    task.total_issues = len(context.issues)
+                    task.total_issues = len(deduplicated_issues)
                     task.error_count = error_count
                     task.warning_count = warning_count
                     await session.commit()
 
                     logger.info(
-                        f"校对任务完成: {task_id}, 共发现 {len(context.issues)} 个问题"
+                        f"校对任务完成: {task_id}, 共发现 {len(deduplicated_issues)} 个问题"
                     )
 
                     # 发送完成通知
