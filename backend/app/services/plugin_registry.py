@@ -2,6 +2,8 @@
 插件注册表
 负责注册和管理所有校对插件
 """
+from sqlalchemy import select
+
 from app.core.logging import get_logger
 from app.services.pipeline import pipeline_engine
 
@@ -32,3 +34,29 @@ def register_all_plugins() -> None:
     pipeline_engine.register_plugin(IdeologyPlugin(), priority=80)
 
     logger.info(f"共注册 {len(pipeline_engine.list_plugins())} 个校对插件")
+
+
+async def load_plugin_configs_from_db(db_session) -> None:
+    """
+    从数据库加载插件配置
+    Args:
+        db_session: 数据库会话
+    """
+    from app.models.models import PluginConfig
+
+    result = await db_session.execute(select(PluginConfig))
+    configs = result.scalars().all()
+
+    loaded_count = 0
+    for config in configs:
+        plugin = pipeline_engine.get_plugin(config.plugin_name)
+        if plugin:
+            plugin.enabled = config.enabled
+            if config.config:
+                plugin.config.update(config.config)
+            loaded_count += 1
+            logger.info(
+                f"已加载插件配置: {config.plugin_name}, enabled={config.enabled}"
+            )
+
+    logger.info(f"从数据库加载了 {loaded_count} 个插件配置")

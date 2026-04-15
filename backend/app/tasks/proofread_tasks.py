@@ -136,14 +136,18 @@ def execute_proofread_task(self, task_id: str, text: str, enabled_plugins: list[
     async def _execute():
         from app.models.models import ProofreadTask, ProofreadIssue, TaskStatus
         from app.services.pipeline import pipeline_engine, ProofreadContext
-        from app.services.plugin_registry import register_all_plugins
+        from app.services.plugin_registry import register_all_plugins, load_plugin_configs_from_db
+
+        # 为当前任务创建独立的 engine 和 session factory，避免跨 event loop 复用连接
+        task_engine, task_session_factory = _create_task_session_factory()
 
         # 确保插件已注册
         if not pipeline_engine.list_plugins():
             register_all_plugins()
 
-        # 为当前任务创建独立的 engine 和 session factory，避免跨 event loop 复用连接
-        task_engine, task_session_factory = _create_task_session_factory()
+        # 每次任务都从数据库加载最新配置
+        async with task_session_factory() as session:
+            await load_plugin_configs_from_db(session)
 
         task = None  # 预先初始化，防止 except 块中 UnboundLocalError
         try:
