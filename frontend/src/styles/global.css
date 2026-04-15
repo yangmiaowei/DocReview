@@ -4,18 +4,246 @@
   box-sizing: border-box;
 }
 
+:root {
+  --app-bg: #f5f7fb;
+  --card-bg: #ffffff;
+  --card-border: #e7edf7;
+  --text-main: #1f2d3d;
+  --text-secondary: #66788a;
+  --primary: #409eff;
+  --primary-soft: #ecf5ff;
+}
+
 body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
     'Helvetica Neue', Arial, 'Noto Sans', sans-serif, 'Apple Color Emoji',
     'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  background: #f5f5f5;
+  background: var(--app-bg);
+  color: var(--text-main);
 }
 
-.issue-error {
-  border-left: 3px solid #ff4d4f;
-  background: #fff2f0;
+#root {
+  min-height: 100vh;
+  background: var(--app-bg);
+}
+
+.ant-layout {
+  background: var(--app-bg) !important;
+}
+
+.ant-card {
+  border: 1px solid var(--card-border);
+  box-shadow: 0 6px 18px rgba(31, 45, 61, 0.05);
+}
+
+.ant-card-head {
+  border-bottom: 1px solid #eef3fb;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th {
+  font-weight: 600;
+  color: #32465a;
+}
+
+.ant-btn-primary {
+  background: var(--primary);
+}
+
+.ant-tabs .ant-tabs-tab {
+  font-weight: 500;
+}
+
+.home-page {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.home-page__hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 18px;
+  padding: 28px;
+  border: 1px solid #e7edf7;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #ffffff 0%, #f8fbff 60%, #eef5ff 100%);
+  box-shadow: 0 14px 34px rgba(31, 45, 61, 0.06);
+}
+
+.home-page__hero::after {
+  content: '';
+  position: absolute;
+  top: -56px;
+  right: -40px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(64, 158, 255, 0.16) 0%, rgba(64, 158, 255, 0) 72%);
+}
+
+.home-page__hero-main {
+  position: relative;
+  z-index: 1;
+  margin-bottom: 18px;
+}
+
+.home-page__hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #ecf5ff;
+  color: #409eff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.home-page__hero-desc {
+  max-width: 680px;
+  margin-bottom: 0;
+  color: #5f7285;
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.home-page__main-card.ant-card {
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.home-page__tab-pane {
+  padding-top: 8px;
+}
+
+.home-page__uploader.ant-upload-wrapper .ant-upload-drag {
+  border: 1px dashed #b8d8ff;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #fbfdff 0%, #f5faff 100%);
+  padding: 36px 20px;
+}
+
+.home-page__uploader.ant-upload-wrapper .ant-upload-drag:hover {
+  border-color: #409eff;
+}
+
+.home-page__upload-icon {
+  width: 72px;
+  height: 72px;
+  margin: 0 auto 16px;
+  border-radius: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #409eff 0%, #69b1ff 100%);
+  color: #fff;
+  font-size: 34px;
+  box-shadow: 0 12px 24px rgba(64, 158, 255, 0.24);
+}
+
+.home-page__upload-title {
+  margin-bottom: 8px;
+  color: #1f2d3d;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.home-page__upload-desc {
+  color: #7d8ea0;
+  font-size: 13px;
+}
+
+.home-page__textarea {
+  margin-bottom: 16px;
+}
+
+.home-page__textarea textarea {
+  border-radius: 14px;
+  background: #fbfdff;
+}
+
+.home-page__progress-wrap {
+  margin-top: 24px;
+  padding: 18px 18px 12px;
+  border-radius: 14px;
+  background: #f8fbff;
+}
+
+.home-page__progress-text {
+  text-align: center;
+  color: #66788a;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+.plugin-page__hero {
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 16px;
+  padding: 24px 28px;
+  border: 1px solid #e7edf7;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #ffffff 0%, #f7fbff 58%, #eef5ff 100%);
+  box-shadow: 0 12px 30px rgba(31, 45, 61, 0.06);
+}
+
+.plugin-page__hero::after {
+  content: '';
+  position: absolute;
+  top: -42px;
+  right: -24px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(64, 158, 255, 0.14) 0%, rgba(64, 158, 255, 0) 72%);
+}
+
+.plugin-page__hero-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #409eff 0%, #69b1ff 100%);
+  color: #fff;
+  font-size: 24px;
+  box-shadow: 0 10px 24px rgba(64, 158, 255, 0.28);
+}
+
+.plugin-page__stat-card.ant-card {
+  border-radius: 16px;
+  box-shadow: 0 10px 24px rgba(31, 45, 61, 0.05);
+}
+
+.plugin-page__table-card.ant-card {
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.plugin-page .ant-table-wrapper .ant-table {
+  background: transparent;
+}
+
+.plugin-page .ant-table-wrapper .ant-table-thead > tr > th {
+  background: #f7fbff;
+  color: #32465a;
+  font-size: 13px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.plugin-page .ant-table-wrapper .ant-table-tbody > tr > td {
+  border-bottom: 1px solid #edf2fb;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  font-size: 13px;
+}
+
+.plugin-page .ant-table-wrapper .ant-table-tbody > tr:hover > td {
+  background: #f9fbff !important;
 }
 
 .issue-warning {

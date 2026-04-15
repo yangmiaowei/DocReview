@@ -7,7 +7,7 @@ import {
   HomeOutlined,
 } from '@ant-design/icons';
 
-const { Header, Content, Sider } = Layout;
+const { Content, Sider } = Layout;
 const { Title } = Typography;
 
 const menuItems = [
@@ -26,31 +26,39 @@ export default function MainLayout() {
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Sider
-        theme="dark"
-        width={220}
-        style={{ position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 100 }}
+        width={232}
+        style={{
+          position: 'fixed',
+          left: 0,
+          top: 0,
+          bottom: 0,
+          zIndex: 100,
+          borderRight: '1px solid #e7edf7',
+          boxShadow: '2px 0 12px rgba(15, 35, 95, 0.04)',
+        }}
       >
-        <div style={{ padding: '20px 24px', borderBottom: '1px solid rgba(255,255,255,0.1)' }}>
-          <Title level={4} style={{ color: '#fff', margin: 0 }}>
-            <FileTextOutlined style={{ marginRight: 8 }} />
+        <div style={{ padding: '20px 20px 14px', borderBottom: '1px solid #edf2fb' }}>
+          <Title level={4} style={{ color: '#1f2d3d', margin: 0, fontSize: 18 }}>
+            <FileTextOutlined style={{ marginRight: 8, color: '#409eff' }} />
             DocReview
           </Title>
-          <div style={{ color: 'rgba(255,255,255,0.45)', fontSize: 12, marginTop: 4 }}>
+          <div style={{ color: '#8a9bab', fontSize: 12, marginTop: 6 }}>
             通用文档校对智能体
           </div>
         </div>
         <Menu
-          theme="dark"
           mode="inline"
           selectedKeys={[selectedKey]}
           items={menuItems}
           onClick={({ key }) => navigate(key)}
-          style={{ marginTop: 8 }}
+          style={{ marginTop: 10, borderInlineEnd: 'none', paddingInline: 10 }}
         />
       </Sider>
-      <Layout style={{ marginLeft: 220 }}>
-        <Content style={{ padding: 24, minHeight: 'calc(100vh - 48px)' }}>
-          <Outlet />
+      <Layout style={{ marginLeft: 232 }}>
+        <Content style={{ padding: 20, minHeight: '100vh' }}>
+          <div style={{ maxWidth: 1440, margin: '0 auto' }}>
+            <Outlet />
+          </div>
         </Content>
       </Layout>
     </Layout>
