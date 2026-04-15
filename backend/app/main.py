@@ -11,7 +11,7 @@ from app.core.config import settings
 from app.core.database import init_db, close_db
 from app.core.logging import setup_logging, get_logger
 from app.api.router import api_router
-from app.services.plugin_registry import register_all_plugins
+from app.services.plugin_registry import register_all_plugins, load_plugin_configs_from_db
 from app.schemas.schemas import HealthResponse
 
 
@@ -28,6 +28,11 @@ async def lifespan(app: FastAPI):
 
     register_all_plugins()
     logger.info("校对插件注册完成")
+
+    from app.core.database import async_session_factory
+    async with async_session_factory() as session:
+        await load_plugin_configs_from_db(session)
+    logger.info("插件配置加载完成")
 
     from app.services.pipeline import pipeline_engine
     await pipeline_engine.initialize()
