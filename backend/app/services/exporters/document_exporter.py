@@ -39,6 +39,8 @@ class DocumentExporter:
             return await self._export_docx(file_path, issues)
         elif ext in (".txt", ".md", ".markdown"):
             return await self._export_text(original_content, issues, ext)
+        elif ext == ".pdf":
+            raise ValueError("PDF 不支持原格式导出")
         else:
             raise ValueError(f"不支持的导出格式: {ext}")
 
