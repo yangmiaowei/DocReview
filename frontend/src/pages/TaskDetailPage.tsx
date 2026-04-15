@@ -174,8 +174,21 @@ export default function TaskDetailPage() {
       window.URL.revokeObjectURL(url);
       document.body.removeChild(a);
       message.success('导出成功');
-    } catch {
-      message.error('导出失败');
+    } catch (error: unknown) {
+      let errorMsg = '导出失败';
+      if (error instanceof Error && 'response' in error) {
+        const axiosError = error as { response?: { data?: Blob } };
+        if (axiosError.response?.data instanceof Blob) {
+          try {
+            const text = await axiosError.response.data.text();
+            const json = JSON.parse(text);
+            errorMsg = json.detail || errorMsg;
+          } catch {
+            // ignore parse error
+          }
+        }
+      }
+      message.error(errorMsg);
     } finally {
       setExporting(false);
     }
