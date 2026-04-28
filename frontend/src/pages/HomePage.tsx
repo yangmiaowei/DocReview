@@ -5,22 +5,17 @@ import {
   Upload,
   Button,
   Input,
-  Space,
   message,
   Tabs,
   Progress,
-  Checkbox,
-  Row,
-  Col,
   Typography,
-  Divider,
-  Alert,
 } from 'antd';
 import {
   UploadOutlined,
   EditOutlined,
   FileTextOutlined,
   RocketOutlined,
+  InboxOutlined,
 } from '@ant-design/icons';
 import type { UploadFile } from 'antd/es/upload/interface';
 
@@ -54,7 +49,6 @@ export default function HomePage() {
     }
   }, [pluginsLoaded]);
 
-  // 文件上传校对
   const handleUpload = async (file: UploadFile) => {
     if (!file.originFileObj) return;
 
@@ -63,17 +57,14 @@ export default function HomePage() {
     setProgressMessage('上传中...');
 
     try {
-      // 上传文档
       const doc = await documentApi.upload(file.originFileObj);
       setProgressMessage('创建校对任务...');
 
-      // 创建校对任务
       const task = await taskApi.create(
         doc.id,
         selectedPlugins.length > 0 ? selectedPlugins : undefined,
       );
 
-      // SSE 监听进度
       setProgressMessage('校对中...');
       createSSEConnection(
         task.id,
@@ -86,7 +77,6 @@ export default function HomePage() {
           }
         },
         () => {
-          // SSE 错误后轮询检查
           setTimeout(() => navigate(`/tasks/${task.id}`), 2000);
         },
       );
@@ -97,7 +87,6 @@ export default function HomePage() {
     }
   };
 
-  // 文本直接校对
   const handleTextProofread = async () => {
     if (!text.trim()) {
       message.warning('请输入待校对文本');
@@ -145,8 +134,9 @@ export default function HomePage() {
         </span>
       ),
       children: (
-        <div>
+        <div className="home-page__tab-pane">
           <Upload.Dragger
+            className="home-page__uploader"
             accept=".docx,.pdf,.txt,.md"
             maxCount={1}
             beforeUpload={(file) => {
@@ -156,11 +146,11 @@ export default function HomePage() {
             disabled={uploading}
             showUploadList={false}
           >
-            <p style={{ fontSize: 48, color: '#1890ff' }}>
-              <UploadOutlined />
-            </p>
-            <p style={{ fontSize: 16 }}>点击或拖拽文件到此区域上传</p>
-            <p style={{ color: '#999' }}>
+            <div className="home-page__upload-icon">
+              <InboxOutlined />
+            </div>
+            <p className="home-page__upload-title">点击或拖拽文件到此区域上传</p>
+            <p className="home-page__upload-desc">
               支持 .docx、.pdf、.txt、.md 格式，最大 50MB
             </p>
           </Upload.Dragger>
@@ -175,7 +165,7 @@ export default function HomePage() {
         </span>
       ),
       children: (
-        <div>
+        <div className="home-page__tab-pane">
           <TextArea
             rows={12}
             placeholder="请输入或粘贴待校对的文本内容..."
@@ -183,7 +173,7 @@ export default function HomePage() {
             onChange={(e) => setText(e.target.value)}
             maxLength={100000}
             showCount
-            style={{ marginBottom: 16 }}
+            className="home-page__textarea"
           />
           <Button
             type="primary"
@@ -202,18 +192,20 @@ export default function HomePage() {
   ];
 
   return (
-    <div style={{ maxWidth: 900, margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: 32 }}>
-        <Title level={2}>
-          <FileTextOutlined style={{ marginRight: 8 }} />
-          通用文档校对
-        </Title>
-        <Paragraph type="secondary">
-          结合传统 NLP 校对能力和大模型内容理解能力，提供全面的文档质量检查
-        </Paragraph>
+    <div className="home-page">
+      <div className="home-page__hero">
+        <div className="home-page__hero-main">
+          <div className="home-page__hero-badge">
+            <FileTextOutlined /> 文档校对工作台
+          </div>
+          <Title level={2} style={{ marginBottom: 12 }}>通用文档校对</Title>
+          <Paragraph className="home-page__hero-desc">
+            结合传统 NLP 校对能力与大模型内容理解能力，提供更完整的文档质量检查与结果输出。
+          </Paragraph>
+        </div>
       </div>
 
-      <Card>
+      <Card className="home-page__main-card" bordered={false}>
         <Tabs
           activeKey={activeTab}
           onChange={(key) => {
@@ -224,45 +216,12 @@ export default function HomePage() {
         />
 
         {(uploading || submitting) && (
-          <div style={{ marginTop: 24 }}>
+          <div className="home-page__progress-wrap">
             <Progress percent={Math.round(progress)} status="active" />
-            <div style={{ textAlign: 'center', color: '#666', marginTop: 8 }}>
-              {progressMessage}
-            </div>
+            <div className="home-page__progress-text">{progressMessage}</div>
           </div>
         )}
       </Card>
-
-      {pluginsLoaded && (
-        <Card title="校对插件配置" style={{ marginTop: 16 }} size="small">
-          <Alert
-            message="选择需要启用的校对维度，取消勾选可跳过对应检查以加快速度"
-            type="info"
-            showIcon
-            style={{ marginBottom: 16 }}
-          />
-          <Checkbox.Group
-            value={selectedPlugins}
-            onChange={(values) => setSelectedPlugins(values as string[])}
-            style={{ width: '100%' }}
-          >
-            <Row gutter={[16, 12]}>
-              {plugins.map((plugin) => (
-                <Col span={12} key={plugin.plugin_name}>
-                  <Checkbox value={plugin.plugin_name}>
-                    <span style={{ fontWeight: 500 }}>{plugin.display_name}</span>
-                    {plugin.description && (
-                      <div style={{ color: '#999', fontSize: 12, marginLeft: 24 }}>
-                        {plugin.description}
-                      </div>
-                    )}
-                  </Checkbox>
-                </Col>
-              ))}
-            </Row>
-          </Checkbox.Group>
-        </Card>
-      )}
     </div>
   );
 }
