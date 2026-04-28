@@ -42,7 +42,7 @@ services:
   # ==================== 后端服务 ====================
 
   backend:
-    image: docreview-backend:v1.1.0
+    image: docreview-backend:v1.1.1
     container_name: docreview-backend
     restart: unless-stopped
     env_file:
@@ -65,7 +65,7 @@ services:
       sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   celery-worker:
-    image: docreview-backend:v1.1.0
+    image: docreview-backend:v1.1.1
     container_name: docreview-celery-worker
     restart: unless-stopped
     env_file:
@@ -91,7 +91,7 @@ services:
   # ==================== 前端服务 ====================
 
   frontend:
-    image: docreview-frontend:v1.1.0
+    image: docreview-frontend:v1.1.1
     container_name: docreview-frontend
     restart: unless-stopped
     ports:
@@ -102,7 +102,19 @@ services:
 volumes:
   postgres_data:
     driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /data2/yangmiaowei/DocReview/runtime/postgres
   redis_data:
     driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /data2/yangmiaowei/DocReview/runtime/redis
   upload_data:
     driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: /data2/yangmiaowei/DocReview/runtime/uploads

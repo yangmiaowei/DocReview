@@ -68,8 +68,10 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "./uploads"
 
     # 校对管道配置
-    PIPELINE_TIMEOUT: int = 60  # 单文档校对超时时间(秒)
+    PIPELINE_TIMEOUT: int = 1200  # 单文档校对超时时间(秒)（目前未在管道引擎中强制使用）
     PIPELINE_MAX_CONCURRENT: int = 10  # 最大并发校对任务数
+    PIPELINE_PLUGIN_TIMEOUT: int = 300  # 单插件超时时间(秒)
+    PIPELINE_PLUGIN_MAX_CONCURRENT: int = 4  # 单文档内插件并发数上限
 
     # CORS 配置
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://localhost:5173"]

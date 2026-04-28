@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
 from app.core.logging import get_logger
+from app.core.config import settings
 from app.models.models import IssueCategory, IssueSeverity
 
 logger = get_logger(__name__)
@@ -199,38 +200,63 @@ class PipelineEngine:
             f"开始校对管道，共 {total_plugins} 个插件",
         )
 
-        for idx, (priority, plugin) in enumerate(active_plugins):
+        semaphore = asyncio.Semaphore(
+            max(1, int(getattr(settings, "PIPELINE_PLUGIN_MAX_CONCURRENT", 4)))
+        )
+        plugin_timeout_s = float(getattr(settings, "PIPELINE_PLUGIN_TIMEOUT", 180))
+
+        completed = 0
+        completed_lock = asyncio.Lock()
+
+        async def _run_one(idx: int, plugin: BasePlugin) -> list[ProofreadIssueDTO]:
+            nonlocal completed
             plugin_start = time.time()
-            try:
-                logger.info(f"执行插件: {plugin.name} ({idx + 1}/{total_plugins})")
+            logger.info(f"执行插件: {plugin.name} ({idx + 1}/{total_plugins})")
 
-                issues = await plugin.proofread(context)
-
-                for issue in issues:
-                    issue.plugin_name = plugin.name
-                context.issues.extend(issues)
-
-                elapsed = time.time() - plugin_start
-                logger.info(
-                    f"插件 {plugin.name} 完成: 发现 {len(issues)} 个问题, "
-                    f"耗时 {elapsed:.2f}s",
-                )
-
-                # 更新进度
-                progress = ((idx + 1) / total_plugins) * 100
-                if context.progress_callback:
-                    context.progress_callback(
-                        progress, f"插件 {plugin.display_name} 完成"
+            async with semaphore:
+                try:
+                    issues = await asyncio.wait_for(
+                        plugin.proofread(context),
+                        timeout=plugin_timeout_s,
                     )
+                except asyncio.TimeoutError:
+                    elapsed = time.time() - plugin_start
+                    logger.error(
+                        f"插件 {plugin.name} 超时 (>{plugin_timeout_s:.0f}s, 已耗时 {elapsed:.2f}s)，跳过该插件"
+                    )
+                    return []
+                except Exception as e:
+                    elapsed = time.time() - plugin_start
+                    logger.error(
+                        f"插件 {plugin.name} 执行出错 (耗时 {elapsed:.2f}s): {e}",
+                        exc_info=True,
+                    )
+                    return []
+                finally:
+                    async with completed_lock:
+                        completed += 1
+                        progress = (completed / total_plugins) * 100
+                    if context.progress_callback:
+                        context.progress_callback(
+                            progress, f"插件 {plugin.display_name} 完成"
+                        )
 
-            except Exception as e:
-                elapsed = time.time() - plugin_start
-                logger.error(
-                    f"插件 {plugin.name} 执行出错 (耗时 {elapsed:.2f}s): {e}",
-                    exc_info=True,
-                )
-                # 单插件出错不影响其他插件
-                continue
+            elapsed = time.time() - plugin_start
+            logger.info(
+                f"插件 {plugin.name} 完成: 发现 {len(issues)} 个问题, "
+                f"耗时 {elapsed:.2f}s",
+            )
+            for issue in issues:
+                issue.plugin_name = plugin.name
+            return issues
+
+        tasks = [
+            asyncio.create_task(_run_one(idx, plugin))
+            for idx, (_, plugin) in enumerate(active_plugins)
+        ]
+        results = await asyncio.gather(*tasks, return_exceptions=False)
+        for issues in results:
+            context.issues.extend(issues)
 
         logger.info(
             f"校对管道完成，共发现 {len(context.issues)} 个问题",

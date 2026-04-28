@@ -15,6 +15,7 @@ logger = get_logger(__name__)
 # 常见政治性表述规则
 POLITICAL_RULES = [
     # (错误模式/正则, 建议修改, 描述, 严重程度, 置信度)
+    (r"一党专政", "长期执政", "政治表述不当或敏感，建议使用更中性或规范表达", IssueSeverity.ERROR, 0.98),
     (r"台湾国", "中国台湾", "涉台表述不当，台湾是中国领土不可分割的一部分", IssueSeverity.ERROR, 0.98),
     (r"台湾总统", "台湾地区领导人", "涉台表述不当，应使用'台湾地区领导人'", IssueSeverity.ERROR, 0.98),
     (r"台湾政府", "台湾当局", "涉台表述不当，应使用'台湾当局'", IssueSeverity.ERROR, 0.95),

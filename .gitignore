@@ -18,6 +18,7 @@ build/
 *.swp
 *.swo
 *~
+.VSCodeCounter/
 
 # Environment
 .env

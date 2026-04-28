@@ -248,7 +248,7 @@ pytest tests/ -v --cov=app
 | `DATABASE_URL` | postgresql+asyncpg://... | PostgreSQL 连接串 |
 | `REDIS_URL` | redis://localhost:6379/0 | Redis 连接串 |
 | `MAX_DOCUMENT_CHARS` | 50000 | 最大文档字符数 |
-| `PIPELINE_TIMEOUT` | 60 | 校对超时时间（秒） |
+| `PIPELINE_TIMEOUT` | 1200 | 校对超时时间（秒） |
 | `LOG_FORMAT` | json | 日志格式：json / text |
 
 完整配置项见 `backend/.env.example`

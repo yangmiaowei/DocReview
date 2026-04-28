@@ -21,8 +21,8 @@ celery_app.conf.update(
     task_track_started=True,
     task_acks_late=True,
     worker_prefetch_multiplier=1,
-    task_soft_time_limit=300,  # 5 分钟软超时
-    task_time_limit=600,  # 10 分钟硬超时
+    task_soft_time_limit=1200,  # 20 分钟软超时
+    task_time_limit=1800,  # 30 分钟硬超时
     result_expires=86400,  # 结果保留 24 小时
 )
 
