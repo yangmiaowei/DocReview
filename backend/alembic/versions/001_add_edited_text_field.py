@@ -24,13 +24,11 @@ def upgrade() -> None:
         sa.Column('edited_text', sa.Text(), nullable=True, comment='用户编辑后的文本')
     )
     
-    # 更新 action 枚举类型（PostgreSQL）
-    # 使用 DO 块来安全地添加枚举值
     op.execute("""
         DO $$
         BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_enum WHERE enumlabel = 'edited' AND enumtypid = (SELECT oid FROM pg_type WHERE typname = 'issueaction')) THEN
-                ALTER TYPE issueaction ADD VALUE 'edited';
+            IF NOT EXISTS (SELECT 1 FROM pg_enum WHERE enumlabel = 'EDITED' AND enumtypid = (SELECT oid FROM pg_type WHERE typname = 'issueaction')) THEN
+                ALTER TYPE issueaction ADD VALUE 'EDITED';
             END IF;
         END
         $$;
