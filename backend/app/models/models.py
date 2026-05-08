@@ -204,3 +204,81 @@ class PluginConfig(Base):
         default=lambda: datetime.now(timezone.utc),
         onupdate=lambda: datetime.now(timezone.utc),
     )
+
+
+class PluginRule(Base):
+    """插件规则表 - 存储各类检测规则"""
+    __tablename__ = "plugin_rules"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    plugin_name = Column(String(100), nullable=False, comment="插件名称")
+    rule_type = Column(String(50), nullable=False, comment="规则类型")
+    pattern = Column(Text, nullable=False, comment="匹配模式/原文")
+    replacement = Column(Text, nullable=True, comment="替换文本/建议")
+    description = Column(Text, nullable=True, comment="规则描述")
+    severity = Column(String(20), default="warning", comment="严重程度")
+    confidence = Column(Float, default=0.8, comment="置信度")
+    category = Column(String(50), nullable=True, comment="分类(如敏感词类别)")
+    metadata = Column(JSON, nullable=True, comment="扩展字段")
+    enabled = Column(Boolean, default=True, comment="是否启用")
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+    __table_args__ = (
+        Index("idx_plugin_rules_plugin", "plugin_name"),
+        Index("idx_plugin_rules_type", "rule_type"),
+        Index("idx_plugin_rules_enabled", "enabled"),
+    )
+
+
+class PluginPrompt(Base):
+    """插件系统提示词表"""
+    __tablename__ = "plugin_prompts"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    plugin_name = Column(String(100), unique=True, nullable=False, comment="插件名称")
+    system_prompt = Column(Text, nullable=False, comment="系统提示词")
+    description = Column(Text, nullable=True, comment="提示词描述")
+    version = Column(String(20), nullable=True, comment="版本号")
+    enabled = Column(Boolean, default=True, comment="是否启用")
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+    updated_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
+
+
+class SensitiveWord(Base):
+    """敏感词表"""
+    __tablename__ = "sensitive_words"
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    word = Column(String(500), nullable=False, comment="敏感词")
+    category = Column(String(50), nullable=False, comment="类别: political/violence/pornography/advertising/prohibited")
+    severity = Column(String(20), default="error", comment="严重程度")
+    source = Column(String(100), nullable=True, comment="来源")
+    enabled = Column(Boolean, default=True, comment="是否启用")
+    created_at = Column(
+        DateTime(timezone=True),
+        default=lambda: datetime.now(timezone.utc),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        Index("idx_sensitive_words_word", "word"),
+        Index("idx_sensitive_words_category", "category"),
+        Index("idx_sensitive_words_enabled", "enabled"),
+    )

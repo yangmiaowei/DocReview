@@ -159,6 +159,107 @@ class PluginListResponse(BaseModel):
     plugins: list[PluginConfigResponse]
 
 
+# ==================== 规则管理 ====================
+
+class PluginRuleCreate(BaseModel):
+    """创建规则请求"""
+    plugin_name: str = Field(..., description="插件名称")
+    rule_type: str = Field(..., description="规则类型")
+    pattern: str = Field(..., description="匹配模式/原文")
+    replacement: Optional[str] = Field(None, description="替换文本/建议")
+    description: Optional[str] = Field(None, description="规则描述")
+    severity: str = Field("warning", description="严重程度")
+    confidence: float = Field(0.8, ge=0.0, le=1.0, description="置信度")
+    category: Optional[str] = Field(None, description="分类")
+    metadata: Optional[dict] = Field(None, description="扩展字段")
+
+
+class PluginRuleUpdate(BaseModel):
+    """更新规则请求"""
+    pattern: Optional[str] = None
+    replacement: Optional[str] = None
+    description: Optional[str] = None
+    severity: Optional[str] = None
+    confidence: Optional[float] = Field(None, ge=0.0, le=1.0)
+    category: Optional[str] = None
+    metadata: Optional[dict] = None
+    enabled: Optional[bool] = None
+
+
+class PluginRuleResponse(BaseModel):
+    """规则响应"""
+    id: UUID
+    plugin_name: str
+    rule_type: str
+    pattern: str
+    replacement: Optional[str] = None
+    description: Optional[str] = None
+    severity: str
+    confidence: float
+    category: Optional[str] = None
+    metadata: Optional[dict] = None
+    enabled: bool
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
+class PluginRuleListResponse(BaseModel):
+    """规则列表响应"""
+    total: int
+    rules: list[PluginRuleResponse]
+
+
+class SensitiveWordCreate(BaseModel):
+    """创建敏感词请求"""
+    word: str = Field(..., min_length=1, max_length=500, description="敏感词")
+    category: str = Field(..., description="类别")
+    severity: str = Field("error", description="严重程度")
+    source: Optional[str] = Field(None, description="来源")
+
+
+class SensitiveWordResponse(BaseModel):
+    """敏感词响应"""
+    id: UUID
+    word: str
+    category: str
+    severity: str
+    source: Optional[str] = None
+    enabled: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class SensitiveWordListResponse(BaseModel):
+    """敏感词列表响应"""
+    total: int
+    words: list[SensitiveWordResponse]
+
+
+class PluginPromptCreate(BaseModel):
+    """创建/更新提示词请求"""
+    plugin_name: str = Field(..., description="插件名称")
+    system_prompt: str = Field(..., description="系统提示词")
+    description: Optional[str] = Field(None, description="提示词描述")
+    version: Optional[str] = Field(None, description="版本号")
+
+
+class PluginPromptResponse(BaseModel):
+    """提示词响应"""
+    id: UUID
+    plugin_name: str
+    system_prompt: str
+    description: Optional[str] = None
+    version: Optional[str] = None
+    enabled: bool
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    model_config = {"from_attributes": True}
+
+
 # ==================== 统计 ====================
 
 class TaskStatistics(BaseModel):

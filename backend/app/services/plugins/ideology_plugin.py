@@ -1,6 +1,7 @@
 """
 意识形态风险提示插件
 检测涉及主权争议、宗教敏感、民族问题等意识形态风险
+提示词从数据库加载
 """
 from typing import Optional
 
@@ -8,10 +9,11 @@ from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
+from app.services.rule_service import rule_service
 
 logger = get_logger(__name__)
 
-IDEOLOGY_SYSTEM_PROMPT = """你是一位专业的中文文稿审核专家，专注于意识形态风险识别。
+DEFAULT_SYSTEM_PROMPT = """你是一位专业的中文文稿审核专家，专注于意识形态风险识别。
 
 你需要识别文本中以下类型的意识形态风险：
 1. 主权争议：涉及领土、领海、领空主权争议的不当表述
@@ -52,7 +54,20 @@ class IdeologyPlugin(BasePlugin):
     display_name = "意识形态风险提示"
     description = "检测涉及主权争议、宗教敏感、民族问题等意识形态风险内容"
     category = "ai"
-    version = "1.0.0"
+    version = "2.0.0"
+
+    def __init__(self, config: Optional[dict] = None):
+        super().__init__(config)
+        self.system_prompt: str = ""
+
+    async def initialize(self) -> None:
+        """从数据库加载提示词"""
+        prompt = rule_service.get_prompt_by_plugin("ideology")
+        if prompt:
+            self.system_prompt = prompt
+        else:
+            self.system_prompt = DEFAULT_SYSTEM_PROMPT
+        logger.info("意识形态风险提示插件初始化完成")
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:
         issues: list[ProofreadIssueDTO] = []
@@ -63,7 +78,7 @@ class IdeologyPlugin(BasePlugin):
         for offset, chunk in chunks:
             try:
                 result = await llm_client.chat_json(
-                    system_prompt=IDEOLOGY_SYSTEM_PROMPT,
+                    system_prompt=self.system_prompt,
                     user_message=f"请识别以下文本中的意识形态风险：\n\n{chunk}",
                 )
 
@@ -92,13 +107,13 @@ class IdeologyPlugin(BasePlugin):
                                 item.get("severity", "warning"), IssueSeverity.WARNING
                             ),
                             original_text=original,
-                            suggested_text=None,  # 意识形态通常不直接建议替换
+                            suggested_text=None,
                             description=desc,
                             position_start=pos if pos >= 0 else None,
                             position_end=pos + len(original) if pos >= 0 else None,
                             line_number=line_num,
                             context=text[
-                                max(0, pos - 20):min(len(text), pos + len(original) + 20)
+                                max(0, pos - 20) : min(len(text), pos + len(original) + 20)
                             ]
                             if pos >= 0
                             else None,

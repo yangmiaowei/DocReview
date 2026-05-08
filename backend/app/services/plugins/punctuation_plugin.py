@@ -1,6 +1,7 @@
 """
 标点符号规范插件
 检测重复标点、中英文标点混用、缺失标点等
+规则从数据库加载
 """
 import re
 from typing import Optional
@@ -8,11 +9,11 @@ from typing import Optional
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
+from app.services.rule_service import rule_service
 
 logger = get_logger(__name__)
 
-# 中英文标点映射
-EN_TO_CN_PUNCTUATION = {
+DEFAULT_EN_TO_CN_PUNCTUATION = {
     ",": "，",
     ".": "。",
     "?": "？",
@@ -26,9 +27,6 @@ EN_TO_CN_PUNCTUATION = {
     '"': "「",
 }
 
-# 合法的英文标点场景（英文单词、数字、URL 等）
-EN_CONTEXT_PATTERN = re.compile(r"[a-zA-Z0-9_./@#$%&*+=\-]")
-
 
 class PunctuationPlugin(BasePlugin):
     """标点符号规范插件"""
@@ -37,22 +35,32 @@ class PunctuationPlugin(BasePlugin):
     display_name = "标点规范"
     description = "检测重复标点、中英文标点混用、缺失标点等标点符号问题"
     category = "traditional"
-    version = "1.0.0"
+    version = "2.0.0"
+
+    def __init__(self, config: Optional[dict] = None):
+        super().__init__(config)
+        self.en_to_cn_punctuation: dict[str, str] = {}
+
+    async def initialize(self) -> None:
+        """从数据库加载规则"""
+        self._load_punctuation_mapping()
+        logger.info(f"标点规范插件初始化完成: {len(self.en_to_cn_punctuation)}条映射")
+
+    def _load_punctuation_mapping(self) -> None:
+        """加载中英文标点映射"""
+        rules = rule_service.get_rules_by_plugin("punctuation", "en_cn_mapping")
+        if rules:
+            self.en_to_cn_punctuation = {r.pattern: r.replacement for r in rules if r.replacement}
+        else:
+            self.en_to_cn_punctuation = DEFAULT_EN_TO_CN_PUNCTUATION.copy()
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:
         issues: list[ProofreadIssueDTO] = []
         text = context.text
 
-        # 1. 重复标点检测
         issues.extend(self._check_repeated_punctuation(text))
-
-        # 2. 中英文标点混用检测
         issues.extend(self._check_mixed_punctuation(text))
-
-        # 3. 缺失标点检测
         issues.extend(self._check_missing_punctuation(text))
-
-        # 4. 标点使用规范
         issues.extend(self._check_punctuation_rules(text))
 
         logger.info(f"标点规范检查完成，发现 {len(issues)} 个问题")
@@ -61,11 +69,9 @@ class PunctuationPlugin(BasePlugin):
     def _check_repeated_punctuation(self, text: str) -> list[ProofreadIssueDTO]:
         """检测重复标点"""
         issues = []
-        # 匹配连续重复的标点（允许省略号和破折号）
         pattern = re.compile(r"([，。？！：；、""''【】（）\.\,\?\!\:\;])\1+")
         for match in pattern.finditer(text):
             punct = match.group(1)
-            # 省略号（……）和破折号（——）除外
             if punct in "…—":
                 continue
             pos = match.start()
@@ -80,7 +86,7 @@ class PunctuationPlugin(BasePlugin):
                     position_start=pos,
                     position_end=match.end(),
                     line_number=line_num,
-                    context=text[max(0, pos - 10):min(len(text), match.end() + 10)],
+                    context=text[max(0, pos - 10) : min(len(text), match.end() + 10)],
                     rule_id="punct_repeated",
                     confidence=0.95,
                 )
@@ -90,22 +96,21 @@ class PunctuationPlugin(BasePlugin):
     def _check_mixed_punctuation(self, text: str) -> list[ProofreadIssueDTO]:
         """检测中英文标点混用"""
         issues = []
+        en_context_pattern = re.compile(r"[a-zA-Z0-9_./@#$%&*+=\-]")
+
         for i, char in enumerate(text):
-            if char in EN_TO_CN_PUNCTUATION:
-                # 检查上下文是否为英文环境
+            if char in self.en_to_cn_punctuation:
                 prev_char = text[i - 1] if i > 0 else ""
                 next_char = text[i + 1] if i < len(text) - 1 else ""
 
-                # 如果前后都是英文/数字字符，则不报错
-                if EN_CONTEXT_PATTERN.match(prev_char) and EN_CONTEXT_PATTERN.match(next_char):
+                if en_context_pattern.match(prev_char) and en_context_pattern.match(next_char):
                     continue
 
-                # 如果前面是中文字符，后面也是，则应该用中文标点
                 prev_is_cjk = bool(re.match(r"[\u4e00-\u9fa5]", prev_char)) if prev_char else False
                 next_is_cjk = bool(re.match(r"[\u4e00-\u9fa5]", next_char)) if next_char else False
 
                 if prev_is_cjk or next_is_cjk:
-                    cn_punct = EN_TO_CN_PUNCTUATION[char]
+                    cn_punct = self.en_to_cn_punctuation[char]
                     line_num = text[:i].count("\n") + 1
                     issues.append(
                         ProofreadIssueDTO(
@@ -117,7 +122,7 @@ class PunctuationPlugin(BasePlugin):
                             position_start=i,
                             position_end=i + 1,
                             line_number=line_num,
-                            context=text[max(0, i - 10):min(len(text), i + 11)],
+                            context=text[max(0, i - 10) : min(len(text), i + 11)],
                             rule_id="punct_mixed_en_cn",
                             confidence=0.8,
                         )
@@ -136,13 +141,11 @@ class PunctuationPlugin(BasePlugin):
                 char_offset += len(line) + 1
                 continue
 
-            # 检查非空行是否以标点结尾（排除标题行、短行）
             if len(stripped) > 20:
                 last_char = stripped[-1]
                 if not re.match(
                     r"[。？！；：、，\.\?\!\;\:\,\n\r…—」』）】\]\)\"]", last_char
                 ):
-                    # 排除可能是标题的行
                     if not re.match(r"^[#\d一二三四五六七八九十]+[\.\、]", stripped):
                         pos = char_offset + len(line.rstrip()) - 1
                         issues.append(
@@ -169,7 +172,6 @@ class PunctuationPlugin(BasePlugin):
         """检测标点使用规范"""
         issues = []
 
-        # 省略号不规范（不是标准的两个三连点）
         wrong_ellipsis = re.compile(r"\.{3,6}|。{2,}|…(?!…)|(?<!…)…")
         for match in wrong_ellipsis.finditer(text):
             if match.group() == "……":
@@ -186,13 +188,12 @@ class PunctuationPlugin(BasePlugin):
                     position_start=pos,
                     position_end=match.end(),
                     line_number=line_num,
-                    context=text[max(0, pos - 10):min(len(text), match.end() + 10)],
+                    context=text[max(0, pos - 10) : min(len(text), match.end() + 10)],
                     rule_id="punct_ellipsis",
                     confidence=0.85,
                 )
             )
 
-        # 书名号内不应有顿号
         book_title_pattern = re.compile(r"《[^》]*、[^》]*》")
         for match in book_title_pattern.finditer(text):
             pos = match.start()
@@ -207,7 +208,7 @@ class PunctuationPlugin(BasePlugin):
                     position_start=pos,
                     position_end=match.end(),
                     line_number=line_num,
-                    context=text[max(0, pos - 10):min(len(text), match.end() + 10)],
+                    context=text[max(0, pos - 10) : min(len(text), match.end() + 10)],
                     rule_id="punct_book_title_comma",
                     confidence=0.9,
                 )

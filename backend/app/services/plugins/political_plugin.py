@@ -1,6 +1,7 @@
 """
 政治差错检测插件
 检测涉及国家政策、政府机构、领导人姓名/职务、涉台表述等政治性错误
+规则从数据库加载
 """
 import re
 from typing import Optional
@@ -9,12 +10,11 @@ from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
+from app.services.rule_service import rule_service
 
 logger = get_logger(__name__)
 
-# 常见政治性表述规则
-POLITICAL_RULES = [
-    # (错误模式/正则, 建议修改, 描述, 严重程度, 置信度)
+DEFAULT_POLITICAL_RULES = [
     (r"一党专政", "长期执政", "政治表述不当或敏感，建议使用更中性或规范表达", IssueSeverity.ERROR, 0.98),
     (r"台湾国", "中国台湾", "涉台表述不当，台湾是中国领土不可分割的一部分", IssueSeverity.ERROR, 0.98),
     (r"台湾总统", "台湾地区领导人", "涉台表述不当，应使用'台湾地区领导人'", IssueSeverity.ERROR, 0.98),
@@ -31,8 +31,7 @@ POLITICAL_RULES = [
     (r"大陆和香港", "内地和香港", "涉港表述应使用'内地和香港'", IssueSeverity.WARNING, 0.85),
 ]
 
-# 机构名称正确写法
-INSTITUTION_NAMES = {
+DEFAULT_INSTITUTION_NAMES = {
     "国务院办公室": "国务院办公厅",
     "全国人大常委": "全国人大常委会",
     "政治协商会议": "中国人民政治协商会议",
@@ -40,7 +39,7 @@ INSTITUTION_NAMES = {
     "最高法院": "最高人民法院",
 }
 
-POLITICAL_SYSTEM_PROMPT = """你是一位专业的中文政治文稿校对专家，专注于政治性差错检测。
+DEFAULT_SYSTEM_PROMPT = """你是一位专业的中文政治文稿校对专家，专注于政治性差错检测。
 
 你需要检查文本中以下类型的政治性问题：
 1. 涉台表述：是否存在不当的涉台表述（如"台湾总统""台湾国"等）
@@ -79,16 +78,60 @@ class PoliticalPlugin(BasePlugin):
     display_name = "政治差错检测"
     description = "检测涉及国家政策、政府机构、领导人姓名/职务、涉台表述等政治性错误"
     category = "ai"
-    version = "1.0.0"
+    version = "2.0.0"
+
+    def __init__(self, config: Optional[dict] = None):
+        super().__init__(config)
+        self.political_rules: list[tuple[str, Optional[str], str, IssueSeverity, float]] = []
+        self.institution_names: dict[str, str] = {}
+        self.system_prompt: str = ""
+
+    async def initialize(self) -> None:
+        """从数据库加载规则"""
+        self._load_political_rules()
+        self._load_institution_names()
+        self._load_system_prompt()
+
+        logger.info(
+            f"政治差错插件初始化完成: 政治规则{len(self.political_rules)}条, "
+            f"机构名称{len(self.institution_names)}条"
+        )
+
+    def _load_political_rules(self) -> None:
+        """加载政治表述规则"""
+        rules = rule_service.get_rules_by_plugin("political", "political_rule")
+        if rules:
+            self.political_rules = []
+            for r in rules:
+                severity = IssueSeverity.ERROR if r.severity == "error" else IssueSeverity.WARNING
+                self.political_rules.append(
+                    (r.pattern, r.replacement, r.description or "", severity, r.confidence)
+                )
+        else:
+            self.political_rules = DEFAULT_POLITICAL_RULES.copy()
+
+    def _load_institution_names(self) -> None:
+        """加载机构名称规则"""
+        rules = rule_service.get_rules_by_plugin("political", "institution_name")
+        if rules:
+            self.institution_names = {r.pattern: r.replacement for r in rules if r.replacement}
+        else:
+            self.institution_names = DEFAULT_INSTITUTION_NAMES.copy()
+
+    def _load_system_prompt(self) -> None:
+        """加载系统提示词"""
+        prompt = rule_service.get_prompt_by_plugin("political")
+        if prompt:
+            self.system_prompt = prompt
+        else:
+            self.system_prompt = DEFAULT_SYSTEM_PROMPT
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:
         issues: list[ProofreadIssueDTO] = []
         text = context.text
 
-        # 第一阶段：规则引擎
         issues.extend(self._rule_based_check(text))
 
-        # 第二阶段：大模型检测
         try:
             ai_issues = await self._ai_check(text)
             existing = {(i.position_start, i.original_text) for i in issues}
@@ -106,8 +149,7 @@ class PoliticalPlugin(BasePlugin):
         """规则引擎政治检查"""
         issues = []
 
-        # 正则模式匹配
-        for pattern, suggestion, desc, severity, confidence in POLITICAL_RULES:
+        for pattern, suggestion, desc, severity, confidence in self.political_rules:
             try:
                 for match in re.finditer(pattern, text):
                     pos = match.start()
@@ -122,7 +164,7 @@ class PoliticalPlugin(BasePlugin):
                             position_start=pos,
                             position_end=match.end(),
                             line_number=line_num,
-                            context=text[max(0, pos - 15):min(len(text), match.end() + 15)],
+                            context=text[max(0, pos - 15) : min(len(text), match.end() + 15)],
                             rule_id=f"political_rule_{pattern[:20]}",
                             confidence=confidence,
                         )
@@ -130,8 +172,7 @@ class PoliticalPlugin(BasePlugin):
             except re.error:
                 continue
 
-        # 机构名称检查
-        for wrong, correct in INSTITUTION_NAMES.items():
+        for wrong, correct in self.institution_names.items():
             start = 0
             while True:
                 pos = text.find(wrong, start)
@@ -148,7 +189,7 @@ class PoliticalPlugin(BasePlugin):
                         position_start=pos,
                         position_end=pos + len(wrong),
                         line_number=line_num,
-                        context=text[max(0, pos - 10):min(len(text), pos + len(wrong) + 10)],
+                        context=text[max(0, pos - 10) : min(len(text), pos + len(wrong) + 10)],
                         rule_id="political_institution",
                         confidence=0.95,
                     )
@@ -165,7 +206,7 @@ class PoliticalPlugin(BasePlugin):
         for offset, chunk in chunks:
             try:
                 result = await llm_client.chat_json(
-                    system_prompt=POLITICAL_SYSTEM_PROMPT,
+                    system_prompt=self.system_prompt,
                     user_message=f"请检查以下文本中的政治性错误：\n\n{chunk}",
                 )
 
@@ -187,7 +228,7 @@ class PoliticalPlugin(BasePlugin):
                             position_end=pos + len(original) if pos >= 0 else None,
                             line_number=line_num,
                             context=text[
-                                max(0, pos - 15):min(len(text), pos + len(original) + 15)
+                                max(0, pos - 15) : min(len(text), pos + len(original) + 15)
                             ]
                             if pos >= 0
                             else None,

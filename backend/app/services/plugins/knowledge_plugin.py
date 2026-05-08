@@ -2,6 +2,7 @@
 AI 知识错误识别插件
 利用大模型检测知识性错误：不当搭配、语义错误、术语错误、
 地名错误、时间顺序错误、成语误用等
+提示词从数据库加载
 """
 import asyncio
 from typing import Optional
@@ -10,10 +11,11 @@ from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
+from app.services.rule_service import rule_service
 
 logger = get_logger(__name__)
 
-KNOWLEDGE_SYSTEM_PROMPT = """你是一位专业的中文文档校对专家，专注于知识性错误检测。
+DEFAULT_SYSTEM_PROMPT = """你是一位专业的中文文档校对专家，专注于知识性错误检测。
 
 你需要检查文本中以下类型的知识性错误：
 1. 事实错误：历史事件日期错误、科学常识错误、地理信息错误等
@@ -52,19 +54,31 @@ class KnowledgePlugin(BasePlugin):
     display_name = "知识错误识别"
     description = "利用大模型检测事实错误、人名地名错误、术语错误、成语误用等知识性错误"
     category = "ai"
-    version = "1.0.0"
+    version = "2.0.0"
+
+    def __init__(self, config: Optional[dict] = None):
+        super().__init__(config)
+        self.system_prompt: str = ""
+
+    async def initialize(self) -> None:
+        """从数据库加载提示词"""
+        prompt = rule_service.get_prompt_by_plugin("knowledge")
+        if prompt:
+            self.system_prompt = prompt
+        else:
+            self.system_prompt = DEFAULT_SYSTEM_PROMPT
+        logger.info("知识错误识别插件初始化完成")
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:
         issues: list[ProofreadIssueDTO] = []
         text = context.text
 
-        # 长文档分段处理
         chunks = chunk_text(text)
 
         for offset, chunk in chunks:
             try:
                 result = await llm_client.chat_json(
-                    system_prompt=KNOWLEDGE_SYSTEM_PROMPT,
+                    system_prompt=self.system_prompt,
                     user_message=f"请检查以下文本中的知识性错误：\n\n{chunk}",
                     temperature=0.1,
                 )
@@ -77,7 +91,6 @@ class KnowledgePlugin(BasePlugin):
                     }
 
                     original = item.get("original_text", "")
-                    # 计算在原文中的位置
                     pos = text.find(original, offset)
                     line_num = text[:pos].count("\n") + 1 if pos >= 0 else None
 
@@ -93,7 +106,7 @@ class KnowledgePlugin(BasePlugin):
                             position_start=pos if pos >= 0 else None,
                             position_end=pos + len(original) if pos >= 0 else None,
                             line_number=line_num,
-                            context=text[max(0, pos - 20):min(len(text), pos + len(original) + 20)]
+                            context=text[max(0, pos - 20) : min(len(text), pos + len(original) + 20)]
                             if pos >= 0
                             else None,
                             rule_id=f"knowledge_{item.get('sub_type', 'general')}",

@@ -1,6 +1,7 @@
 """
 固定搭配纠正插件
 审核和纠正标准政治术语、专业术语、法律术语的固定搭配
+规则从数据库加载
 """
 import re
 from typing import Optional
@@ -9,12 +10,11 @@ from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
+from app.services.rule_service import rule_service
 
 logger = get_logger(__name__)
 
-# 常见固定搭配错误词典（规则引擎先过滤，大模型兜底）
-COLLOCATION_DICT: dict[str, tuple[str, str]] = {
-    # (错误搭配, (正确搭配, 描述))
+DEFAULT_COLLOCATION_DICT: dict[str, tuple[str, str]] = {
     "一带一路倡议": ("'一带一路'倡议", "'一带一路'应加引号"),
     "人类命运共同体理念": ("人类命运共同体理念", "正确搭配"),
     "深化改革开放": ("深化改革开放", "正确搭配"),
@@ -39,12 +39,11 @@ COLLOCATION_DICT: dict[str, tuple[str, str]] = {
     "展开活动": ("开展活动", "标准用法为'开展活动'"),
 }
 
-# 移除正确搭配的条目
-COLLOCATION_ERRORS = {
-    k: v for k, v in COLLOCATION_DICT.items() if k != v[0]
+DEFAULT_COLLOCATION_ERRORS = {
+    k: v for k, v in DEFAULT_COLLOCATION_DICT.items() if k != v[0]
 }
 
-COLLOCATION_SYSTEM_PROMPT = """你是一位专业的中文公文校对专家，专注于固定搭配审核。
+DEFAULT_SYSTEM_PROMPT = """你是一位专业的中文公文校对专家，专注于固定搭配审核。
 
 你需要检查文本中以下类型的搭配问题：
 1. 政治术语搭配：党政公文中的标准搭配用法
@@ -78,19 +77,46 @@ class CollocationPlugin(BasePlugin):
     display_name = "固定搭配纠正"
     description = "审核和纠正标准政治术语、专业术语、法律术语的固定搭配"
     category = "ai"
-    version = "1.0.0"
+    version = "2.0.0"
+
+    def __init__(self, config: Optional[dict] = None):
+        super().__init__(config)
+        self.collocation_errors: dict[str, tuple[str, str]] = {}
+        self.system_prompt: str = ""
+
+    async def initialize(self) -> None:
+        """从数据库加载规则"""
+        self._load_collocation_errors()
+        self._load_system_prompt()
+        logger.info(f"固定搭配插件初始化完成: {len(self.collocation_errors)}条规则")
+
+    def _load_collocation_errors(self) -> None:
+        """加载搭配错误规则"""
+        rules = rule_service.get_rules_by_plugin("collocation", "collocation_error")
+        if rules:
+            self.collocation_errors = {}
+            for r in rules:
+                if r.replacement:
+                    self.collocation_errors[r.pattern] = (r.replacement, r.description or "")
+        else:
+            self.collocation_errors = DEFAULT_COLLOCATION_ERRORS.copy()
+
+    def _load_system_prompt(self) -> None:
+        """加载系统提示词"""
+        prompt = rule_service.get_prompt_by_plugin("collocation")
+        if prompt:
+            self.system_prompt = prompt
+        else:
+            self.system_prompt = DEFAULT_SYSTEM_PROMPT
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:
         issues: list[ProofreadIssueDTO] = []
         text = context.text
 
-        # 第一阶段：规则引擎匹配
         issues.extend(self._rule_based_check(text))
 
-        # 第二阶段：大模型兜底（仅对规则未覆盖的内容）
         try:
             ai_issues = await self._ai_check(text)
-            # 去重：跳过与规则已检出的重叠问题
             existing_texts = {i.original_text for i in issues}
             for issue in ai_issues:
                 if issue.original_text not in existing_texts:
@@ -104,7 +130,7 @@ class CollocationPlugin(BasePlugin):
     def _rule_based_check(self, text: str) -> list[ProofreadIssueDTO]:
         """规则引擎搭配检查"""
         issues = []
-        for wrong, (correct, desc) in COLLOCATION_ERRORS.items():
+        for wrong, (correct, desc) in self.collocation_errors.items():
             start = 0
             while True:
                 pos = text.find(wrong, start)
@@ -121,7 +147,7 @@ class CollocationPlugin(BasePlugin):
                         position_start=pos,
                         position_end=pos + len(wrong),
                         line_number=line_num,
-                        context=text[max(0, pos - 15):min(len(text), pos + len(wrong) + 15)],
+                        context=text[max(0, pos - 15) : min(len(text), pos + len(wrong) + 15)],
                         rule_id="collocation_dict",
                         confidence=0.9,
                     )
@@ -137,7 +163,7 @@ class CollocationPlugin(BasePlugin):
         for offset, chunk in chunks:
             try:
                 result = await llm_client.chat_json(
-                    system_prompt=COLLOCATION_SYSTEM_PROMPT,
+                    system_prompt=self.system_prompt,
                     user_message=f"请检查以下文本中的搭配问题：\n\n{chunk}",
                 )
 
@@ -159,7 +185,7 @@ class CollocationPlugin(BasePlugin):
                             position_end=pos + len(original) if pos >= 0 else None,
                             line_number=line_num,
                             context=text[
-                                max(0, pos - 15):min(len(text), pos + len(original) + 15)
+                                max(0, pos - 15) : min(len(text), pos + len(original) + 15)
                             ]
                             if pos >= 0
                             else None,

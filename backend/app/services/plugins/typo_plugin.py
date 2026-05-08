@@ -1,7 +1,7 @@
 """
 字词纠错插件
 检测错别字、多字、少字、形近字、音近字等
-使用规则引擎 + 词典
+使用规则引擎 + 词典，规则从数据库加载
 """
 import re
 from typing import Optional
@@ -9,12 +9,12 @@ from typing import Optional
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
+from app.services.rule_service import rule_service
 
 logger = get_logger(__name__)
 
-# 常见错别字词典（形近字/音近字）
-COMMON_TYPOS: dict[str, str] = {
-    "的地得": "",  # 特殊处理
+DEFAULT_TYPOS: dict[str, str] = {
+    "的地得": "",
     "错施": "措施",
     "以经": "已经",
     "在座": "在座",
@@ -130,15 +130,14 @@ COMMON_TYPOS: dict[str, str] = {
     "走头无路": "走投无路",
 }
 
-# 移除 value == key 的项（非真正错别字）
-COMMON_TYPOS = {k: v for k, v in COMMON_TYPOS.items() if k != v}
+DEFAULT_TYPOS = {k: v for k, v in DEFAULT_TYPOS.items() if k != v}
 
-# "的地得"混用规则
-DE_PATTERNS = [
-    # (错误模式, 正确形式, 描述)
+DEFAULT_DE_PATTERNS = [
     (r"(\w)的(\w{1,4}了)", r"\1地\2", "动词前应使用'地'"),
     (r"(高兴|快速|认真|仔细|慢慢|轻轻|悄悄|静静)的(\w)", r"\1地\2", "副词修饰动词应使用'地'"),
 ]
+
+DEFAULT_REPEAT_WHITELIST = "哈嘻呵嘿啊吧嗯哦唔呜嘎咯"
 
 
 class TypoPlugin(BasePlugin):
@@ -148,40 +147,75 @@ class TypoPlugin(BasePlugin):
     display_name = "字词纠错"
     description = "检测错别字、多字、少字、形近字、音近字等常见字词错误"
     category = "traditional"
-    version = "1.0.0"
+    version = "2.0.0"
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
-        self.custom_dict: dict[str, str] = {}
+        self.typo_dict: dict[str, str] = {}
+        self.de_patterns: list[tuple[str, str, str]] = []
+        self.repeat_whitelist: str = ""
 
     async def initialize(self) -> None:
-        """加载自定义词典"""
+        """从数据库加载规则"""
+        self._load_typo_dict()
+        self._load_de_patterns()
+        self._load_repeat_whitelist()
+
         custom = self.config.get("custom_dict", {})
         if isinstance(custom, dict):
-            self.custom_dict = custom
+            self.typo_dict.update(custom)
+
+        logger.info(
+            f"字词纠错插件初始化完成: 错别字{len(self.typo_dict)}条, "
+            f"地得规则{len(self.de_patterns)}条, "
+            f"重复白名单{len(self.repeat_whitelist)}字符"
+        )
+
+    def _load_typo_dict(self) -> None:
+        """加载错别字词典"""
+        rules = rule_service.get_rules_by_plugin("typo", "typo_dict")
+        if rules:
+            self.typo_dict = {r.pattern: r.replacement for r in rules if r.replacement}
+        else:
+            self.typo_dict = DEFAULT_TYPOS.copy()
+
+    def _load_de_patterns(self) -> None:
+        """加载的地得规则"""
+        rules = rule_service.get_rules_by_plugin("typo", "de_pattern")
+        if rules:
+            self.de_patterns = [
+                (r.pattern, r.replacement, r.description or "")
+                for r in rules
+                if r.replacement
+            ]
+        else:
+            self.de_patterns = DEFAULT_DE_PATTERNS.copy()
+
+    def _load_repeat_whitelist(self) -> None:
+        """加载重复字符白名单"""
+        rules = rule_service.get_rules_by_plugin("typo", "repeat_whitelist")
+        if rules:
+            chars = [r.pattern for r in rules]
+            self.repeat_whitelist = "".join(chars)
+        else:
+            self.repeat_whitelist = DEFAULT_REPEAT_WHITELIST
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:
         """执行字词纠错"""
         issues: list[ProofreadIssueDTO] = []
         text = context.text
 
-        # 合并词典
-        all_typos = {**COMMON_TYPOS, **self.custom_dict}
-
-        # 1. 错别字词典匹配
-        for wrong, correct in all_typos.items():
+        for wrong, correct in self.typo_dict.items():
             start = 0
             while True:
                 pos = text.find(wrong, start)
                 if pos == -1:
                     break
 
-                # 获取上下文
                 ctx_start = max(0, pos - 10)
                 ctx_end = min(len(text), pos + len(wrong) + 10)
                 ctx = text[ctx_start:ctx_end]
 
-                # 计算行号
                 line_num = text[:pos].count("\n") + 1
 
                 issues.append(
@@ -201,8 +235,7 @@ class TypoPlugin(BasePlugin):
                 )
                 start = pos + len(wrong)
 
-        # 2. "的地得"混用检查
-        for pattern, replacement, desc in DE_PATTERNS:
+        for pattern, replacement, desc in self.de_patterns:
             for match in re.finditer(pattern, text):
                 pos = match.start()
                 line_num = text[:pos].count("\n") + 1
@@ -225,13 +258,11 @@ class TypoPlugin(BasePlugin):
                     )
                 )
 
-        # 3. 重复字检测
         repeat_pattern = re.compile(r"([\u4e00-\u9fa5])\1{2,}")
         for match in repeat_pattern.finditer(text):
             char = match.group(1)
             count = len(match.group())
-            # 排除一些常见的合法重复 (如"哈哈哈")
-            if char in "哈嘻呵嘿啊吧嗯哦唔呜嘎咯":
+            if char in self.repeat_whitelist:
                 continue
             pos = match.start()
             line_num = text[:pos].count("\n") + 1
@@ -245,7 +276,7 @@ class TypoPlugin(BasePlugin):
                     position_start=pos,
                     position_end=match.end(),
                     line_number=line_num,
-                    context=text[max(0, pos - 10):min(len(text), match.end() + 10)],
+                    context=text[max(0, pos - 10) : min(len(text), match.end() + 10)],
                     rule_id="typo_repeat_char",
                     confidence=0.6,
                 )

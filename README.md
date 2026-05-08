@@ -39,9 +39,14 @@ DocReview/
 │   │   ├── schemas/           # Pydantic Schema
 │   │   ├── services/          # 业务逻辑
 │   │   │   ├── plugins/       # 校对插件（8个）
-│   │   │   └── parsers/       # 文档解析器
+│   │   │   ├── parsers/       # 文档解析器
+│   │   │   └── rule_service.py # 规则管理服务
 │   │   ├── tasks/             # Celery 异步任务
 │   │   └── main.py            # FastAPI 入口
+│   ├── alembic/               # 数据库迁移
+│   │   └── versions/          # 迁移版本
+│   ├── scripts/               # 脚本
+│   │   └── init_rules.py      # 初始化默认规则
 │   ├── tests/                 # 单元测试
 │   ├── Dockerfile
 │   └── requirements.txt
@@ -58,7 +63,8 @@ DocReview/
 │       ├── models/            # 数据模型
 │       ├── services/          # API 服务
 │       └── screens/           # 页面
-├── docker-compose.yml          # 容器编排
+├── docker-compose.yml          # 容器编排（开发）
+├── docker-compose.server.yml   # 容器编排（生产）
 └── README.md
 ```
 
@@ -75,13 +81,19 @@ cp backend/.env.example backend/.env
 # 编辑 .env，填入大模型 API Key
 
 # 3. 启动所有服务
-docker-compose up -d
+docker-compose up -d --build
+# 容器启动时自动完成：
+# - 数据库迁移（alembic upgrade head）
+# - 初始化默认规则（python scripts/init_rules.py）
+# - 启动应用服务
 
 # 4. 访问
 # 前端：http://localhost:3000
 # API 文档：http://localhost:8000/docs
 # Flower 监控：docker-compose --profile monitoring up -d
 ```
+
+> **注意**：首次启动或重新构建后，系统会自动初始化默认规则数据。重复执行 `docker-compose up` 不会重复插入数据。
 
 ### 本地开发
 
@@ -183,6 +195,24 @@ pytest tests/ -v --cov=app
 | GET | `/api/v1/plugins/{name}` | 插件详情 |
 | PUT | `/api/v1/plugins/{name}` | 更新插件配置（启用/禁用/优先级） |
 
+### 规则管理
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| GET | `/api/v1/rules` | 规则列表（支持插件/类型筛选） |
+| POST | `/api/v1/rules` | 创建规则 |
+| GET | `/api/v1/rules/{id}` | 规则详情 |
+| PUT | `/api/v1/rules/{id}` | 更新规则 |
+| DELETE | `/api/v1/rules/{id}` | 删除规则 |
+| GET | `/api/v1/rules/sensitive-words` | 敏感词列表 |
+| POST | `/api/v1/rules/sensitive-words` | 创建敏感词 |
+| POST | `/api/v1/rules/sensitive-words/batch` | 批量创建敏感词 |
+| DELETE | `/api/v1/rules/sensitive-words/{id}` | 删除敏感词 |
+| GET | `/api/v1/rules/prompts` | 提示词列表 |
+| GET | `/api/v1/rules/prompts/{plugin_name}` | 获取插件提示词 |
+| POST | `/api/v1/rules/prompts` | 创建/更新提示词 |
+| DELETE | `/api/v1/rules/prompts/{plugin_name}` | 删除提示词 |
+
 ### 实时通信
 
 | 方法 | 路径 | 说明 |
@@ -236,6 +266,98 @@ pytest tests/ -v --cov=app
 ### 长文档分段处理
 
 超过 2000 字符的文档自动分段处理，支持智能断句（在句子边界切分），分段间有 200 字符重叠以避免遗漏。
+
+## 规则配置化
+
+### 概述
+
+所有插件的检测规则均已配置化，存储在数据库中，支持动态管理，无需修改代码即可调整检测规则。
+
+### 数据库表结构
+
+| 表名 | 说明 |
+|------|------|
+| `plugin_rules` | 插件规则表（错别字、政治规则、搭配规则等） |
+| `plugin_prompts` | 插件系统提示词表（AI 插件的提示词） |
+| `sensitive_words` | 敏感词表（按类别分组） |
+
+### 规则类型映射
+
+| 插件 | 规则类型 | 说明 |
+|------|----------|------|
+| typo | `typo_dict` | 错别字映射 |
+| typo | `de_pattern` | "的地得"规则 |
+| typo | `repeat_whitelist` | 合法重复字符 |
+| political | `political_rule` | 政治表述规则 |
+| political | `institution_name` | 机构名称 |
+| collocation | `collocation_error` | 搭配错误 |
+| grammar | `word_order` | 语序规则 |
+| grammar | `incomplete` | 成分残缺 |
+| grammar | `collocation` | 搭配不当 |
+| punctuation | `en_cn_mapping` | 中英标点映射 |
+| sensitive_word | （独立表） | 敏感词按类别存储 |
+
+### 敏感词类别
+
+| 类别 | 说明 | 默认严重程度 |
+|------|------|--------------|
+| `political` | 政治敏感 | error |
+| `violence` | 暴力内容 | error |
+| `pornography` | 色情内容 | error |
+| `advertising` | 广告内容 | warning |
+| `prohibited` | 违禁内容 | error |
+
+### 自动初始化
+
+Docker 容器启动时自动完成：
+
+1. **数据库迁移**：`alembic upgrade head`
+2. **初始化默认规则**：`python scripts/init_rules.py`
+3. **启动应用**：`uvicorn app.main:app`
+
+初始化脚本具有**幂等性**，会检查已存在的数据，不会重复插入，支持多次执行。
+
+```bash
+# 完整部署流程
+docker-compose down
+docker-compose up -d --build
+# 自动完成：迁移 + 初始化规则 + 启动服务
+```
+
+### 规则管理示例
+
+```bash
+# 添加错别字规则
+curl -X POST http://localhost:8000/api/v1/rules \
+  -H "Content-Type: application/json" \
+  -d '{
+    "plugin_name": "typo",
+    "rule_type": "typo_dict",
+    "pattern": "做错事",
+    "replacement": "做措辞",
+    "description": "疑似错别字",
+    "severity": "error",
+    "confidence": 0.9
+  }'
+
+# 添加敏感词
+curl -X POST http://localhost:8000/api/v1/rules/sensitive-words \
+  -H "Content-Type: application/json" \
+  -d '{
+    "word": "示例敏感词",
+    "category": "advertising",
+    "severity": "warning"
+  }'
+
+# 更新 AI 插件提示词
+curl -X POST http://localhost:8000/api/v1/rules/prompts \
+  -H "Content-Type: application/json" \
+  -d '{
+    "plugin_name": "knowledge",
+    "system_prompt": "你是一位专业的中文文档校对专家...",
+    "version": "1.1.0"
+  }'
+```
 
 ## 环境变量
 
