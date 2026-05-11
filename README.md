@@ -36,11 +36,20 @@ DocReview/
 │   │   │   └── endpoints/     # 路由端点
 │   │   ├── core/              # 核心配置
 │   │   ├── models/            # 数据库模型
+│   │   │   ├── models.py      # 公共模型
+│   │   │   └── plugins/       # 插件独立模型
+│   │   │       ├── typo.py
+│   │   │       ├── political.py
+│   │   │       ├── grammar.py
+│   │   │       └── ...
 │   │   ├── schemas/           # Pydantic Schema
 │   │   ├── services/          # 业务逻辑
 │   │   │   ├── plugins/       # 校对插件（8个）
-│   │   │   ├── parsers/       # 文档解析器
-│   │   │   └── rule_service.py # 规则管理服务
+│   │   │   ├── rule_services/ # 插件独立规则服务
+│   │   │   │   ├── typo_service.py
+│   │   │   │   ├── political_service.py
+│   │   │   │   └── ...
+│   │   │   └── parsers/       # 文档解析器
 │   │   ├── tasks/             # Celery 异步任务
 │   │   └── main.py            # FastAPI 入口
 │   ├── alembic/               # 数据库迁移
@@ -271,15 +280,24 @@ pytest tests/ -v --cov=app
 
 ### 概述
 
-所有插件的检测规则均已配置化，存储在数据库中，支持动态管理，无需修改代码即可调整检测规则。
+所有插件的检测规则均已**模块化配置**，每个插件拥有独立的数据库表，实现完全解耦。支持：
+- **独立部署**：每个插件可单独部署、升级、替换
+- **热插拔**：添加/删除插件只需创建/删除对应表
+- **独立扩展**：插件可自定义特有字段，不影响其他插件
+- **数据隔离**：各插件数据独立，支持独立备份迁移
 
-### 数据库表结构
+### 数据库表结构（独立表设计）
 
-| 表名 | 说明 |
-|------|------|
-| `plugin_rules` | 插件规则表（错别字、政治规则、搭配规则等） |
-| `plugin_prompts` | 插件系统提示词表（AI 插件的提示词） |
-| `sensitive_words` | 敏感词表（按类别分组） |
+| 插件 | 规则表 | 提示词表 |
+|------|--------|----------|
+| typo（字词纠错） | `typo_rules` | - |
+| political（政治差错） | `political_rules` | `political_prompts` |
+| grammar（语法检查） | `grammar_rules` | - |
+| punctuation（标点规范） | `punctuation_rules` | - |
+| collocation（固定搭配） | `collocation_rules` | `collocation_prompts` |
+| ideology（意识形态） | - | `ideology_prompts` |
+| knowledge（知识错误） | - | `knowledge_prompts` |
+| sensitive_word（敏感词） | `sensitive_words` | - |
 
 ### 规则类型映射
 
@@ -290,12 +308,10 @@ pytest tests/ -v --cov=app
 | typo | `repeat_whitelist` | 合法重复字符 |
 | political | `political_rule` | 政治表述规则 |
 | political | `institution_name` | 机构名称 |
-| collocation | `collocation_error` | 搭配错误 |
 | grammar | `word_order` | 语序规则 |
 | grammar | `incomplete` | 成分残缺 |
-| grammar | `collocation` | 搭配不当 |
 | punctuation | `en_cn_mapping` | 中英标点映射 |
-| sensitive_word | （独立表） | 敏感词按类别存储 |
+| collocation | `collocation_error` | 搭配错误 |
 
 ### 敏感词类别
 
@@ -324,20 +340,30 @@ docker-compose up -d --build
 # 自动完成：迁移 + 初始化规则 + 启动服务
 ```
 
-### 规则管理示例
+### 规则管理 API
 
 ```bash
 # 添加错别字规则
-curl -X POST http://localhost:8000/api/v1/rules \
+curl -X POST http://localhost:8000/api/v1/rules/typo \
   -H "Content-Type: application/json" \
   -d '{
-    "plugin_name": "typo",
     "rule_type": "typo_dict",
     "pattern": "做错事",
     "replacement": "做措辞",
     "description": "疑似错别字",
     "severity": "error",
     "confidence": 0.9
+  }'
+
+# 添加政治规则
+curl -X POST http://localhost:8000/api/v1/rules/political \
+  -H "Content-Type: application/json" \
+  -d '{
+    "rule_type": "political_rule",
+    "pattern": "示例敏感词",
+    "replacement": "正确表述",
+    "description": "政治表述规范",
+    "severity": "error"
   }'
 
 # 添加敏感词
@@ -350,13 +376,28 @@ curl -X POST http://localhost:8000/api/v1/rules/sensitive-words \
   }'
 
 # 更新 AI 插件提示词
-curl -X POST http://localhost:8000/api/v1/rules/prompts \
+curl -X POST http://localhost:8000/api/v1/rules/knowledge/prompt \
   -H "Content-Type: application/json" \
   -d '{
-    "plugin_name": "knowledge",
     "system_prompt": "你是一位专业的中文文档校对专家...",
     "version": "1.1.0"
   }'
+```
+
+### 插件独立规则服务
+
+每个插件拥有独立的规则服务类：
+
+```
+app/services/rule_services/
+├── typo_service.py          # TypoRuleService
+├── political_service.py     # PoliticalRuleService
+├── grammar_service.py       # GrammarRuleService
+├── punctuation_service.py   # PunctuationRuleService
+├── collocation_service.py   # CollocationRuleService
+├── ideology_service.py      # IdeologyRuleService
+├── knowledge_service.py     # KnowledgeRuleService
+└── sensitive_word_service.py # SensitiveWordService
 ```
 
 ## 环境变量

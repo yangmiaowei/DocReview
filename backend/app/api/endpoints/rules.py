@@ -1,6 +1,6 @@
 """
 规则管理 API
-管理插件规则、敏感词和系统提示词
+管理各插件独立规则表
 """
 from typing import Optional
 from uuid import UUID
@@ -11,7 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.logging import get_logger
-from app.models.models import PluginRule, PluginPrompt, SensitiveWord
+from app.models.plugins.typo import TypoRule
+from app.models.plugins.political import PoliticalRule, PoliticalPrompt
+from app.models.plugins.grammar import GrammarRule
+from app.models.plugins.punctuation import PunctuationRule
+from app.models.plugins.collocation import CollocationRule, CollocationPrompt
+from app.models.plugins.ideology import IdeologyPrompt
+from app.models.plugins.knowledge import KnowledgePrompt
+from app.models.plugins.sensitive_word import SensitiveWord
 from app.schemas.schemas import (
     PluginRuleCreate,
     PluginRuleUpdate,
@@ -23,44 +30,55 @@ from app.schemas.schemas import (
     PluginPromptCreate,
     PluginPromptResponse,
 )
-from app.services.rule_service import rule_service
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/rules", tags=["规则管理"])
 
+PLUGIN_MODEL_MAP = {
+    "typo": (TypoRule, None),
+    "political": (PoliticalRule, PoliticalPrompt),
+    "grammar": (GrammarRule, None),
+    "punctuation": (PunctuationRule, None),
+    "collocation": (CollocationRule, CollocationPrompt),
+    "ideology": (None, IdeologyPrompt),
+    "knowledge": (None, KnowledgePrompt),
+}
 
-# ==================== 插件规则 ====================
 
 @router.get(
-    "",
+    "/{plugin_name}",
     response_model=PluginRuleListResponse,
-    summary="获取规则列表",
+    summary="获取插件规则列表",
 )
-async def list_rules(
-    plugin_name: Optional[str] = Query(None, description="插件名称筛选"),
+async def list_plugin_rules(
+    plugin_name: str,
     rule_type: Optional[str] = Query(None, description="规则类型筛选"),
     enabled: Optional[bool] = Query(None, description="启用状态筛选"),
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(50, ge=1, le=200, description="每页数量"),
     db: AsyncSession = Depends(get_db),
 ):
-    """获取插件规则列表"""
-    query = select(PluginRule)
-    count_query = select(func.count(PluginRule.id))
+    """获取指定插件的规则列表"""
+    if plugin_name not in PLUGIN_MODEL_MAP:
+        raise HTTPException(status_code=404, detail=f"插件不存在: {plugin_name}")
+    
+    RuleModel, _ = PLUGIN_MODEL_MAP[plugin_name]
+    if RuleModel is None:
+        raise HTTPException(status_code=400, detail=f"插件 {plugin_name} 无规则表")
+    
+    query = select(RuleModel)
+    count_query = select(func.count(RuleModel.id))
 
-    if plugin_name:
-        query = query.where(PluginRule.plugin_name == plugin_name)
-        count_query = count_query.where(PluginRule.plugin_name == plugin_name)
     if rule_type:
-        query = query.where(PluginRule.rule_type == rule_type)
-        count_query = count_query.where(PluginRule.rule_type == rule_type)
+        query = query.where(RuleModel.rule_type == rule_type)
+        count_query = count_query.where(RuleModel.rule_type == rule_type)
     if enabled is not None:
-        query = query.where(PluginRule.enabled == enabled)
-        count_query = count_query.where(PluginRule.enabled == enabled)
+        query = query.where(RuleModel.enabled == enabled)
+        count_query = count_query.where(RuleModel.enabled == enabled)
 
     total = (await db.execute(count_query)).scalar()
 
-    query = query.order_by(PluginRule.created_at.desc())
+    query = query.order_by(RuleModel.created_at.desc())
     query = query.offset((page - 1) * page_size).limit(page_size)
 
     result = await db.execute(query)
@@ -73,93 +91,57 @@ async def list_rules(
 
 
 @router.post(
-    "",
+    "/{plugin_name}",
     response_model=PluginRuleResponse,
-    summary="创建规则",
+    summary="创建插件规则",
 )
-async def create_rule(
+async def create_plugin_rule(
+    plugin_name: str,
     request: PluginRuleCreate,
     db: AsyncSession = Depends(get_db),
 ):
     """创建插件规则"""
-    rule = PluginRule(
-        plugin_name=request.plugin_name,
+    if plugin_name not in PLUGIN_MODEL_MAP:
+        raise HTTPException(status_code=404, detail=f"插件不存在: {plugin_name}")
+    
+    RuleModel, _ = PLUGIN_MODEL_MAP[plugin_name]
+    if RuleModel is None:
+        raise HTTPException(status_code=400, detail=f"插件 {plugin_name} 无规则表")
+    
+    rule = RuleModel(
         rule_type=request.rule_type,
         pattern=request.pattern,
         replacement=request.replacement,
         description=request.description,
-        severity=request.severity,
-        confidence=request.confidence,
-        category=request.category,
-        metadata=request.metadata,
+        severity=getattr(request, 'severity', 'warning'),
+        confidence=getattr(request, 'confidence', 0.8),
     )
     db.add(rule)
     await db.commit()
     await db.refresh(rule)
 
-    logger.info(f"创建规则: {request.plugin_name}.{request.rule_type}")
-    return PluginRuleResponse.model_validate(rule)
-
-
-@router.get(
-    "/{rule_id}",
-    response_model=PluginRuleResponse,
-    summary="获取规则详情",
-)
-async def get_rule(
-    rule_id: UUID,
-    db: AsyncSession = Depends(get_db),
-):
-    """获取单个规则详情"""
-    query = select(PluginRule).where(PluginRule.id == rule_id)
-    result = await db.execute(query)
-    rule = result.scalar_one_or_none()
-
-    if not rule:
-        raise HTTPException(status_code=404, detail="规则不存在")
-
-    return PluginRuleResponse.model_validate(rule)
-
-
-@router.put(
-    "/{rule_id}",
-    response_model=PluginRuleResponse,
-    summary="更新规则",
-)
-async def update_rule(
-    rule_id: UUID,
-    request: PluginRuleUpdate,
-    db: AsyncSession = Depends(get_db),
-):
-    """更新插件规则"""
-    query = select(PluginRule).where(PluginRule.id == rule_id)
-    result = await db.execute(query)
-    rule = result.scalar_one_or_none()
-
-    if not rule:
-        raise HTTPException(status_code=404, detail="规则不存在")
-
-    update_data = request.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(rule, key, value)
-
-    await db.commit()
-    await db.refresh(rule)
-
-    logger.info(f"更新规则: {rule_id}")
+    logger.info(f"创建规则: {plugin_name}.{request.rule_type}")
     return PluginRuleResponse.model_validate(rule)
 
 
 @router.delete(
-    "/{rule_id}",
-    summary="删除规则",
+    "/{plugin_name}/{rule_id}",
+    summary="删除插件规则",
 )
-async def delete_rule(
-    rule_id: UUID,
+async def delete_plugin_rule(
+    plugin_name: str,
+    rule_id: str,
     db: AsyncSession = Depends(get_db),
 ):
     """删除插件规则"""
-    query = select(PluginRule).where(PluginRule.id == rule_id)
+    if plugin_name not in PLUGIN_MODEL_MAP:
+        raise HTTPException(status_code=404, detail=f"插件不存在: {plugin_name}")
+    
+    RuleModel, _ = PLUGIN_MODEL_MAP[plugin_name]
+    if RuleModel is None:
+        raise HTTPException(status_code=400, detail=f"插件 {plugin_name} 无规则表")
+    
+    query = select(RuleModel).where(RuleModel.id == rule_id)
     result = await db.execute(query)
     rule = result.scalar_one_or_none()
 
@@ -169,8 +151,76 @@ async def delete_rule(
     await db.delete(rule)
     await db.commit()
 
-    logger.info(f"删除规则: {rule_id}")
+    logger.info(f"删除规则: {plugin_name}.{rule_id}")
     return {"message": "删除成功"}
+
+
+@router.get(
+    "/{plugin_name}/prompt",
+    response_model=PluginPromptResponse,
+    summary="获取插件提示词",
+)
+async def get_plugin_prompt(
+    plugin_name: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """获取指定插件的系统提示词"""
+    if plugin_name not in PLUGIN_MODEL_MAP:
+        raise HTTPException(status_code=404, detail=f"插件不存在: {plugin_name}")
+    
+    _, PromptModel = PLUGIN_MODEL_MAP[plugin_name]
+    if PromptModel is None:
+        raise HTTPException(status_code=400, detail=f"插件 {plugin_name} 无提示词表")
+    
+    query = select(PromptModel).where(PromptModel.enabled == True)
+    result = await db.execute(query)
+    prompt = result.scalar_one_or_none()
+
+    if not prompt:
+        raise HTTPException(status_code=404, detail=f"插件 {plugin_name} 的提示词不存在")
+
+    return PluginPromptResponse.model_validate(prompt)
+
+
+@router.post(
+    "/{plugin_name}/prompt",
+    response_model=PluginPromptResponse,
+    summary="创建/更新插件提示词",
+)
+async def create_or_update_plugin_prompt(
+    plugin_name: str,
+    request: PluginPromptCreate,
+    db: AsyncSession = Depends(get_db),
+):
+    """创建或更新插件提示词"""
+    if plugin_name not in PLUGIN_MODEL_MAP:
+        raise HTTPException(status_code=404, detail=f"插件不存在: {plugin_name}")
+    
+    _, PromptModel = PLUGIN_MODEL_MAP[plugin_name]
+    if PromptModel is None:
+        raise HTTPException(status_code=400, detail=f"插件 {plugin_name} 无提示词表")
+    
+    query = select(PromptModel)
+    result = await db.execute(query)
+    prompt = result.scalar_one_or_none()
+
+    if prompt:
+        prompt.system_prompt = request.system_prompt
+        prompt.description = request.description
+        prompt.version = request.version
+    else:
+        prompt = PromptModel(
+            system_prompt=request.system_prompt,
+            description=request.description,
+            version=request.version,
+        )
+        db.add(prompt)
+
+    await db.commit()
+    await db.refresh(prompt)
+
+    logger.info(f"创建/更新提示词: {plugin_name}")
+    return PluginPromptResponse.model_validate(prompt)
 
 
 # ==================== 敏感词管理 ====================
@@ -241,7 +291,7 @@ async def create_sensitive_word(
     summary="删除敏感词",
 )
 async def delete_sensitive_word(
-    word_id: UUID,
+    word_id: str,
     db: AsyncSession = Depends(get_db),
 ):
     """删除敏感词"""
@@ -280,98 +330,3 @@ async def batch_create_sensitive_words(
     await db.commit()
     logger.info(f"批量创建敏感词: {len(words)}条")
     return {"message": f"成功创建 {len(words)} 条敏感词"}
-
-
-# ==================== 提示词管理 ====================
-
-@router.get(
-    "/prompts",
-    response_model=list[PluginPromptResponse],
-    summary="获取提示词列表",
-)
-async def list_prompts(
-    db: AsyncSession = Depends(get_db),
-):
-    """获取所有插件提示词"""
-    query = select(PluginPrompt).order_by(PluginPrompt.plugin_name)
-    result = await db.execute(query)
-    prompts = result.scalars().all()
-
-    return [PluginPromptResponse.model_validate(p) for p in prompts]
-
-
-@router.get(
-    "/prompts/{plugin_name}",
-    response_model=PluginPromptResponse,
-    summary="获取插件提示词",
-)
-async def get_prompt(
-    plugin_name: str,
-    db: AsyncSession = Depends(get_db),
-):
-    """获取指定插件的系统提示词"""
-    query = select(PluginPrompt).where(PluginPrompt.plugin_name == plugin_name)
-    result = await db.execute(query)
-    prompt = result.scalar_one_or_none()
-
-    if not prompt:
-        raise HTTPException(status_code=404, detail=f"插件 {plugin_name} 的提示词不存在")
-
-    return PluginPromptResponse.model_validate(prompt)
-
-
-@router.post(
-    "/prompts",
-    response_model=PluginPromptResponse,
-    summary="创建/更新提示词",
-)
-async def create_or_update_prompt(
-    request: PluginPromptCreate,
-    db: AsyncSession = Depends(get_db),
-):
-    """创建或更新插件提示词"""
-    query = select(PluginPrompt).where(PluginPrompt.plugin_name == request.plugin_name)
-    result = await db.execute(query)
-    prompt = result.scalar_one_or_none()
-
-    if prompt:
-        prompt.system_prompt = request.system_prompt
-        prompt.description = request.description
-        prompt.version = request.version
-    else:
-        prompt = PluginPrompt(
-            plugin_name=request.plugin_name,
-            system_prompt=request.system_prompt,
-            description=request.description,
-            version=request.version,
-        )
-        db.add(prompt)
-
-    await db.commit()
-    await db.refresh(prompt)
-
-    logger.info(f"创建/更新提示词: {request.plugin_name}")
-    return PluginPromptResponse.model_validate(prompt)
-
-
-@router.delete(
-    "/prompts/{plugin_name}",
-    summary="删除提示词",
-)
-async def delete_prompt(
-    plugin_name: str,
-    db: AsyncSession = Depends(get_db),
-):
-    """删除插件提示词"""
-    query = select(PluginPrompt).where(PluginPrompt.plugin_name == plugin_name)
-    result = await db.execute(query)
-    prompt = result.scalar_one_or_none()
-
-    if not prompt:
-        raise HTTPException(status_code=404, detail="提示词不存在")
-
-    await db.delete(prompt)
-    await db.commit()
-
-    logger.info(f"删除提示词: {plugin_name}")
-    return {"message": "删除成功"}

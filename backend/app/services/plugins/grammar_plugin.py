@@ -1,7 +1,7 @@
 """
 语序检查 & 语法检查插件
 检测语序颠倒、成分残缺、搭配不当等语法问题
-规则从数据库加载
+使用独立规则表，支持模块化配置
 """
 import re
 from typing import Optional
@@ -9,7 +9,7 @@ from typing import Optional
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
-from app.services.rule_service import rule_service
+from app.services.rule_services.grammar_service import grammar_rule_service
 
 logger = get_logger(__name__)
 
@@ -34,10 +34,6 @@ DEFAULT_INCOMPLETE_PATTERNS = [
 ]
 
 DEFAULT_COLLOCATION_ERRORS = [
-    (r"提高水平", None, None, 0.0),
-    (r"提高质量", None, None, 0.0),
-    (r"改善生活", None, None, 0.0),
-    (r"提高认识", None, None, 0.0),
     (r"增加速度", "提高速度", "'速度'应与'提高'搭配，而非'增加'", 0.85),
     (r"增强水平", "提高水平", "'水平'应与'提高'搭配，而非'增强'", 0.85),
     (r"增进效率", "提高效率", "'效率'应与'提高'搭配，而非'增进'", 0.85),
@@ -53,7 +49,7 @@ class GrammarPlugin(BasePlugin):
     display_name = "语法检查"
     description = "检测语序颠倒、成分残缺、搭配不当、语义重复等语法问题"
     category = "traditional"
-    version = "2.0.0"
+    version = "3.0.0"
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
@@ -62,10 +58,8 @@ class GrammarPlugin(BasePlugin):
         self.collocation_errors: list[tuple[str, Optional[str], Optional[str], float]] = []
 
     async def initialize(self) -> None:
-        """从数据库加载规则"""
-        self._load_word_order_rules()
-        self._load_incomplete_patterns()
-        self._load_collocation_errors()
+        """从独立表加载规则"""
+        self._load_rules()
 
         logger.info(
             f"语法检查插件初始化完成: 语序规则{len(self.word_order_rules)}条, "
@@ -73,37 +67,18 @@ class GrammarPlugin(BasePlugin):
             f"搭配不当{len(self.collocation_errors)}条"
         )
 
-    def _load_word_order_rules(self) -> None:
-        """加载语序规则"""
-        rules = rule_service.get_rules_by_plugin("grammar", "word_order")
-        if rules:
-            self.word_order_rules = [
-                (r.pattern, r.replacement, r.description or "", r.confidence)
-                for r in rules
-            ]
-        else:
+    def _load_rules(self) -> None:
+        """从独立表加载规则"""
+        self.word_order_rules = grammar_rule_service.get_word_order_rules()
+        if not self.word_order_rules:
             self.word_order_rules = DEFAULT_WORD_ORDER_RULES.copy()
 
-    def _load_incomplete_patterns(self) -> None:
-        """加载成分残缺规则"""
-        rules = rule_service.get_rules_by_plugin("grammar", "incomplete")
-        if rules:
-            self.incomplete_patterns = [
-                (r.pattern, r.replacement, r.description or "", r.confidence)
-                for r in rules
-            ]
-        else:
+        self.incomplete_patterns = grammar_rule_service.get_incomplete_patterns()
+        if not self.incomplete_patterns:
             self.incomplete_patterns = DEFAULT_INCOMPLETE_PATTERNS.copy()
 
-    def _load_collocation_errors(self) -> None:
-        """加载搭配不当规则"""
-        rules = rule_service.get_rules_by_plugin("grammar", "collocation")
-        if rules:
-            self.collocation_errors = [
-                (r.pattern, r.replacement, r.description, r.confidence)
-                for r in rules
-            ]
-        else:
+        self.collocation_errors = grammar_rule_service.get_collocation_errors()
+        if not self.collocation_errors:
             self.collocation_errors = DEFAULT_COLLOCATION_ERRORS.copy()
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:

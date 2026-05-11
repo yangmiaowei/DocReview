@@ -1,7 +1,7 @@
 """
 标点符号规范插件
 检测重复标点、中英文标点混用、缺失标点等
-规则从数据库加载
+使用独立规则表，支持模块化配置
 """
 import re
 from typing import Optional
@@ -9,7 +9,7 @@ from typing import Optional
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
-from app.services.rule_service import rule_service
+from app.services.rule_services.punctuation_service import punctuation_rule_service
 
 logger = get_logger(__name__)
 
@@ -35,24 +35,18 @@ class PunctuationPlugin(BasePlugin):
     display_name = "标点规范"
     description = "检测重复标点、中英文标点混用、缺失标点等标点符号问题"
     category = "traditional"
-    version = "2.0.0"
+    version = "3.0.0"
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
         self.en_to_cn_punctuation: dict[str, str] = {}
 
     async def initialize(self) -> None:
-        """从数据库加载规则"""
-        self._load_punctuation_mapping()
-        logger.info(f"标点规范插件初始化完成: {len(self.en_to_cn_punctuation)}条映射")
-
-    def _load_punctuation_mapping(self) -> None:
-        """加载中英文标点映射"""
-        rules = rule_service.get_rules_by_plugin("punctuation", "en_cn_mapping")
-        if rules:
-            self.en_to_cn_punctuation = {r.pattern: r.replacement for r in rules if r.replacement}
-        else:
+        """从独立表加载规则"""
+        self.en_to_cn_punctuation = punctuation_rule_service.get_en_cn_mapping()
+        if not self.en_to_cn_punctuation:
             self.en_to_cn_punctuation = DEFAULT_EN_TO_CN_PUNCTUATION.copy()
+        logger.info(f"标点规范插件初始化完成: {len(self.en_to_cn_punctuation)}条映射")
 
     async def proofread(self, context: ProofreadContext) -> list[ProofreadIssueDTO]:
         issues: list[ProofreadIssueDTO] = []
@@ -69,7 +63,7 @@ class PunctuationPlugin(BasePlugin):
     def _check_repeated_punctuation(self, text: str) -> list[ProofreadIssueDTO]:
         """检测重复标点"""
         issues = []
-        pattern = re.compile(r"([，。？！：；、""''【】（）\.\,\?\!\:\;])\1+")
+        pattern = re.compile(r"([，。？！：；、""''【】（）\.,\?\!\:\;])\1+")
         for match in pattern.finditer(text):
             punct = match.group(1)
             if punct in "…—":

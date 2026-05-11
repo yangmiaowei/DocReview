@@ -1,7 +1,7 @@
 """
 固定搭配纠正插件
 审核和纠正标准政治术语、专业术语、法律术语的固定搭配
-规则从数据库加载
+使用独立规则表，支持模块化配置
 """
 import re
 from typing import Optional
@@ -10,37 +10,22 @@ from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
-from app.services.rule_service import rule_service
+from app.services.rule_services.collocation_service import collocation_rule_service
 
 logger = get_logger(__name__)
 
 DEFAULT_COLLOCATION_DICT: dict[str, tuple[str, str]] = {
-    "一带一路倡议": ("'一带一路'倡议", "'一带一路'应加引号"),
-    "人类命运共同体理念": ("人类命运共同体理念", "正确搭配"),
-    "深化改革开放": ("深化改革开放", "正确搭配"),
     "落实执行": ("贯彻落实", "'落实'与'执行'语义重复，应使用'贯彻落实'"),
     "任务艰苦": ("任务艰巨", "'艰苦'通常修饰环境/条件，'艰巨'修饰任务"),
     "完善和健全": ("健全和完善", "固定搭配应为'健全和完善'"),
-    "制定规划": ("制定规划", "正确搭配"),
     "制订规划": ("制定规划", "'制订'用于具体文件，'制定'用于抽象方案"),
     "制定方案": ("制订方案", "'制定'用于抽象方案，'制订'用于具体文件"),
-    "树立观念": ("树立观念", "正确搭配"),
     "建立观念": ("树立观念", "'观念'应与'树立'搭配，而非'建立'"),
-    "执行任务": ("执行任务", "正确搭配"),
     "履行任务": ("执行任务", "'任务'应与'执行'搭配，'履行'搭配'职责/义务'"),
-    "履行职责": ("履行职责", "正确搭配"),
     "执行职责": ("履行职责", "'职责'应与'履行'搭配"),
-    "发挥作用": ("发挥作用", "正确搭配"),
     "发挥功能": ("发挥作用", "'功能'应与'实现'搭配，'发挥'搭配'作用'"),
-    "坚守底线": ("坚守底线", "正确搭配"),
     "守住底线": ("坚守底线", "标准表述为'坚守底线'"),
-    "开展活动": ("开展活动", "正确搭配"),
-    "举办活动": ("举办活动", "正确搭配"),
     "展开活动": ("开展活动", "标准用法为'开展活动'"),
-}
-
-DEFAULT_COLLOCATION_ERRORS = {
-    k: v for k, v in DEFAULT_COLLOCATION_DICT.items() if k != v[0]
 }
 
 DEFAULT_SYSTEM_PROMPT = """你是一位专业的中文公文校对专家，专注于固定搭配审核。
@@ -77,7 +62,7 @@ class CollocationPlugin(BasePlugin):
     display_name = "固定搭配纠正"
     description = "审核和纠正标准政治术语、专业术语、法律术语的固定搭配"
     category = "ai"
-    version = "2.0.0"
+    version = "3.0.0"
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
@@ -85,25 +70,17 @@ class CollocationPlugin(BasePlugin):
         self.system_prompt: str = ""
 
     async def initialize(self) -> None:
-        """从数据库加载规则"""
-        self._load_collocation_errors()
-        self._load_system_prompt()
+        """从独立表加载规则"""
+        self._load_rules()
         logger.info(f"固定搭配插件初始化完成: {len(self.collocation_errors)}条规则")
 
-    def _load_collocation_errors(self) -> None:
-        """加载搭配错误规则"""
-        rules = rule_service.get_rules_by_plugin("collocation", "collocation_error")
-        if rules:
-            self.collocation_errors = {}
-            for r in rules:
-                if r.replacement:
-                    self.collocation_errors[r.pattern] = (r.replacement, r.description or "")
-        else:
-            self.collocation_errors = DEFAULT_COLLOCATION_ERRORS.copy()
+    def _load_rules(self) -> None:
+        """从独立表加载规则"""
+        self.collocation_errors = collocation_rule_service.get_collocation_errors()
+        if not self.collocation_errors:
+            self.collocation_errors = DEFAULT_COLLOCATION_DICT.copy()
 
-    def _load_system_prompt(self) -> None:
-        """加载系统提示词"""
-        prompt = rule_service.get_prompt_by_plugin("collocation")
+        prompt = collocation_rule_service.get_prompt()
         if prompt:
             self.system_prompt = prompt
         else:

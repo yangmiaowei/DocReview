@@ -2,7 +2,7 @@
 AI 知识错误识别插件
 利用大模型检测知识性错误：不当搭配、语义错误、术语错误、
 地名错误、时间顺序错误、成语误用等
-提示词从数据库加载
+使用独立提示词表，支持模块化配置
 """
 import asyncio
 from typing import Optional
@@ -11,7 +11,7 @@ from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
-from app.services.rule_service import rule_service
+from app.services.rule_services.knowledge_service import knowledge_rule_service
 
 logger = get_logger(__name__)
 
@@ -54,15 +54,15 @@ class KnowledgePlugin(BasePlugin):
     display_name = "知识错误识别"
     description = "利用大模型检测事实错误、人名地名错误、术语错误、成语误用等知识性错误"
     category = "ai"
-    version = "2.0.0"
+    version = "3.0.0"
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
         self.system_prompt: str = ""
 
     async def initialize(self) -> None:
-        """从数据库加载提示词"""
-        prompt = rule_service.get_prompt_by_plugin("knowledge")
+        """从独立表加载提示词"""
+        prompt = knowledge_rule_service.get_prompt()
         if prompt:
             self.system_prompt = prompt
         else:

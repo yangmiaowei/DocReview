@@ -1,13 +1,20 @@
 """
 数据库规则初始化脚本
-将默认规则导入数据库
+将默认规则导入各插件独立表
 """
 import asyncio
 from sqlalchemy import select
 
 from app.core.database import SessionLocal
 from app.core.logging import get_logger
-from app.models.models import PluginRule, PluginPrompt, SensitiveWord
+from app.models.plugins.typo import TypoRule
+from app.models.plugins.political import PoliticalRule, PoliticalPrompt
+from app.models.plugins.grammar import GrammarRule
+from app.models.plugins.punctuation import PunctuationRule
+from app.models.plugins.collocation import CollocationRule, CollocationPrompt
+from app.models.plugins.ideology import IdeologyPrompt
+from app.models.plugins.knowledge import KnowledgePrompt
+from app.models.plugins.sensitive_word import SensitiveWord
 
 logger = get_logger(__name__)
 
@@ -108,104 +115,20 @@ DEFAULT_TYPOS = {
 }
 
 DEFAULT_POLITICAL_RULES = [
-    {
-        "pattern": "一党专政",
-        "replacement": "长期执政",
-        "description": "政治表述不当或敏感，建议使用更中性或规范表达",
-        "severity": "error",
-        "confidence": 0.98,
-    },
-    {
-        "pattern": "台湾国",
-        "replacement": "中国台湾",
-        "description": "涉台表述不当，台湾是中国领土不可分割的一部分",
-        "severity": "error",
-        "confidence": 0.98,
-    },
-    {
-        "pattern": "台湾总统",
-        "replacement": "台湾地区领导人",
-        "description": "涉台表述不当，应使用'台湾地区领导人'",
-        "severity": "error",
-        "confidence": 0.98,
-    },
-    {
-        "pattern": "台湾政府",
-        "replacement": "台湾当局",
-        "description": "涉台表述不当，应使用'台湾当局'",
-        "severity": "error",
-        "confidence": 0.95,
-    },
-    {
-        "pattern": "中华民国",
-        "replacement": None,
-        "description": "涉及'中华民国'表述，需根据语境核实是否恰当",
-        "severity": "warning",
-        "confidence": 0.8,
-    },
-    {
-        "pattern": "两个中国",
-        "replacement": None,
-        "description": "涉及'两个中国'敏感表述",
-        "severity": "error",
-        "confidence": 0.95,
-    },
-    {
-        "pattern": "一中一台",
-        "replacement": None,
-        "description": "涉及'一中一台'敏感表述",
-        "severity": "error",
-        "confidence": 0.95,
-    },
-    {
-        "pattern": "西藏独立",
-        "replacement": None,
-        "description": "涉及西藏问题敏感表述",
-        "severity": "error",
-        "confidence": 0.95,
-    },
-    {
-        "pattern": "新疆独立",
-        "replacement": None,
-        "description": "涉及新疆问题敏感表述",
-        "severity": "error",
-        "confidence": 0.95,
-    },
-    {
-        "pattern": "香港独立",
-        "replacement": None,
-        "description": "涉及香港问题敏感表述",
-        "severity": "error",
-        "confidence": 0.95,
-    },
-    {
-        "pattern": "法轮功",
-        "replacement": None,
-        "description": "涉及邪教组织敏感表述",
-        "severity": "warning",
-        "confidence": 0.9,
-    },
-    {
-        "pattern": "中国大陆和台湾",
-        "replacement": "大陆和台湾",
-        "description": "并列表述不当，应使用'大陆和台湾'",
-        "severity": "warning",
-        "confidence": 0.85,
-    },
-    {
-        "pattern": "内地和台湾",
-        "replacement": "大陆和台湾",
-        "description": "应使用'大陆和台湾'而非'内地和台湾'",
-        "severity": "warning",
-        "confidence": 0.8,
-    },
-    {
-        "pattern": "大陆和香港",
-        "replacement": "内地和香港",
-        "description": "涉港表述应使用'内地和香港'",
-        "severity": "warning",
-        "confidence": 0.85,
-    },
+    {"pattern": "一党专政", "replacement": "长期执政", "description": "政治表述不当或敏感", "severity": "error", "confidence": 0.98},
+    {"pattern": "台湾国", "replacement": "中国台湾", "description": "涉台表述不当", "severity": "error", "confidence": 0.98},
+    {"pattern": "台湾总统", "replacement": "台湾地区领导人", "description": "涉台表述不当", "severity": "error", "confidence": 0.98},
+    {"pattern": "台湾政府", "replacement": "台湾当局", "description": "涉台表述不当", "severity": "error", "confidence": 0.95},
+    {"pattern": "中华民国", "replacement": None, "description": "涉及'中华民国'表述", "severity": "warning", "confidence": 0.8},
+    {"pattern": "两个中国", "replacement": None, "description": "涉及'两个中国'敏感表述", "severity": "error", "confidence": 0.95},
+    {"pattern": "一中一台", "replacement": None, "description": "涉及'一中一台'敏感表述", "severity": "error", "confidence": 0.95},
+    {"pattern": "西藏独立", "replacement": None, "description": "涉及西藏问题敏感表述", "severity": "error", "confidence": 0.95},
+    {"pattern": "新疆独立", "replacement": None, "description": "涉及新疆问题敏感表述", "severity": "error", "confidence": 0.95},
+    {"pattern": "香港独立", "replacement": None, "description": "涉及香港问题敏感表述", "severity": "error", "confidence": 0.95},
+    {"pattern": "法轮功", "replacement": None, "description": "涉及邪教组织敏感表述", "severity": "warning", "confidence": 0.9},
+    {"pattern": "中国大陆和台湾", "replacement": "大陆和台湾", "description": "并列表述不当", "severity": "warning", "confidence": 0.85},
+    {"pattern": "内地和台湾", "replacement": "大陆和台湾", "description": "应使用'大陆和台湾'", "severity": "warning", "confidence": 0.8},
+    {"pattern": "大陆和香港", "replacement": "内地和香港", "description": "涉港表述应使用'内地和香港'", "severity": "warning", "confidence": 0.85},
 ]
 
 DEFAULT_INSTITUTION_NAMES = {
@@ -217,36 +140,53 @@ DEFAULT_INSTITUTION_NAMES = {
 }
 
 DEFAULT_COLLOCATION_ERRORS = {
-    "落实执行": ("贯彻落实", "'落实'与'执行'语义重复，应使用'贯彻落实'"),
-    "任务艰苦": ("任务艰巨", "'艰苦'通常修饰环境/条件，'艰巨'修饰任务"),
-    "完善和健全": ("健全和完善", "固定搭配应为'健全和完善'"),
-    "制订规划": ("制定规划", "'制订'用于具体文件，'制定'用于抽象方案"),
-    "制定方案": ("制订方案", "'制定'用于抽象方案，'制订'用于具体文件"),
-    "建立观念": ("树立观念", "'观念'应与'树立'搭配，而非'建立'"),
-    "履行任务": ("执行任务", "'任务'应与'执行'搭配，'履行'搭配'职责/义务'"),
+    "落实执行": ("贯彻落实", "'落实'与'执行'语义重复"),
+    "任务艰苦": ("任务艰巨", "'艰巨'修饰任务"),
+    "完善和健全": ("健全和完善", "固定搭配"),
+    "制订规划": ("制定规划", "'制订'用于具体文件"),
+    "制定方案": ("制订方案", "'制定'用于抽象方案"),
+    "建立观念": ("树立观念", "'观念'应与'树立'搭配"),
+    "履行任务": ("执行任务", "'任务'应与'执行'搭配"),
     "执行职责": ("履行职责", "'职责'应与'履行'搭配"),
-    "发挥功能": ("发挥作用", "'功能'应与'实现'搭配，'发挥'搭配'作用'"),
-    "守住底线": ("坚守底线", "标准表述为'坚守底线'"),
-    "展开活动": ("开展活动", "标准用法为'开展活动'"),
+    "发挥功能": ("发挥作用", "'发挥'搭配'作用'"),
+    "守住底线": ("坚守底线", "标准表述"),
+    "展开活动": ("开展活动", "标准用法"),
+}
+
+DEFAULT_GRAMMAR_WORD_ORDER = [
+    (r"避免不再", "避免再次", "双重否定使用不当", 0.9),
+    (r"防止不要", "防止", "'防止'与'不要'语义重复", 0.9),
+    (r"切忌不要", "切忌", "'切忌'本身含有'不要'之意", 0.95),
+    (r"严禁不得", "严禁", "'严禁'与'不得'语义重复", 0.9),
+    (r"大约.*左右", None, "'大约'与'左右'语义重复", 0.8),
+    (r"非常.*极了", None, "'非常'与'极了'程度副词重复", 0.8),
+]
+
+DEFAULT_GRAMMAR_INCOMPLETE = [
+    (r"通过.*使.*使", None, "多余的'使'字", 0.7),
+    (r"经过.*使得", None, "可能缺少主语", 0.6),
+]
+
+DEFAULT_PUNCTUATION_MAPPING = {
+    ",": "，",
+    ".": "。",
+    "?": "？",
+    "!": "！",
+    ":": "：",
+    ";": "；",
+    "(": "（",
+    ")": "）",
+    "[": "【",
+    "]": "】",
 }
 
 DEFAULT_SENSITIVE_WORDS = {
     "violence": ["暴力袭击", "恐怖袭击", "炸弹制作", "枪支制造"],
-    "advertising": [
-        "免费领取",
-        "点击领取",
-        "扫码领取",
-        "限时优惠",
-        "仅限今天",
-        "加微信",
-        "加QQ",
-        "代开发票",
-    ],
+    "advertising": ["免费领取", "点击领取", "扫码领取", "限时优惠", "仅限今天", "加微信", "加QQ", "代开发票"],
     "prohibited": ["代孕", "枪支买卖", "毒品交易"],
 }
 
-DEFAULT_SYSTEM_PROMPTS = {
-    "political": """你是一位专业的中文政治文稿校对专家，专注于政治性差错检测。
+DEFAULT_POLITICAL_PROMPT = """你是一位专业的中文政治文稿校对专家，专注于政治性差错检测。
 
 你需要检查文本中以下类型的政治性问题：
 1. 涉台表述：是否存在不当的涉台表述（如"台湾总统""台湾国"等）
@@ -275,8 +215,10 @@ DEFAULT_SYSTEM_PROMPTS = {
 重要提醒：
 - 政治性错误通常严重程度较高，请谨慎判断
 - 对于涉台、涉疆、涉藏、涉港问题要特别敏感
-- 领导人排名顺序应按照官方排序""",
-    "ideology": """你是一位专业的中文文稿审核专家，专注于意识形态风险识别。
+- 领导人排名顺序应按照官方排序"""
+"""你是一位专业的中文政治文稿校对专家..."""
+
+DEFAULT_IDEOLOGY_PROMPT = """你是一位专业的中文文稿审核专家，专注于意识形态风险识别。
 
 你需要识别文本中以下类型的意识形态风险：
 1. 主权争议：涉及领土、领海、领空主权争议的不当表述
@@ -307,8 +249,9 @@ DEFAULT_SYSTEM_PROMPTS = {
 - 意识形态问题需要谨慎判断，避免过度报警
 - 区分客观描述和立场表达
 - 对于学术讨论中的引用应适当放宽
-- 标注风险等级方便人工复核""",
-    "collocation": """你是一位专业的中文公文校对专家，专注于固定搭配审核。
+- 标注风险等级方便人工复核"""
+
+DEFAULT_COLLOCATION_PROMPT = """你是一位专业的中文公文校对专家，专注于固定搭配审核。
 
 你需要检查文本中以下类型的搭配问题：
 1. 政治术语搭配：党政公文中的标准搭配用法
@@ -332,8 +275,9 @@ DEFAULT_SYSTEM_PROMPTS = {
 
 如果没有发现问题，返回 {"issues": []}
 
-注意：只报告搭配问题，不要报告其他类型的语法或知识错误。""",
-    "knowledge": """你是一位专业的中文文档校对专家，专注于知识性错误检测。
+注意：只报告搭配问题，不要报告其他类型的语法或知识错误。"""
+
+DEFAULT_KNOWLEDGE_PROMPT = """你是一位专业的中文文档校对专家，专注于知识性错误检测。
 
 你需要检查文本中以下类型的知识性错误：
 1. 事实错误：历史事件日期错误、科学常识错误、地理信息错误等
@@ -362,166 +306,230 @@ DEFAULT_SYSTEM_PROMPTS = {
 注意：
 - 只报告确定的知识性错误，不要报告语法或标点问题
 - 对于不确定的问题，使用较低的 confidence 值
-- description 中要说明为什么是错误的，以及正确信息是什么""",
-}
+- description 中要说明为什么是错误的，以及正确信息是什么"""
 
 
 async def init_rules():
-    """初始化规则数据"""
+    """初始化规则数据到各独立表"""
     with SessionLocal() as session:
-        existing_rules = session.execute(
-            select(PluginRule.plugin_name, PluginRule.rule_type, PluginRule.pattern)
-        ).fetchall()
-        existing_set = {(r[0], r[1], r[2]) for r in existing_rules}
-
-        rules_to_add = []
-
+        # typo_rules
+        existing = session.execute(select(TypoRule.pattern)).fetchall()
+        existing_patterns = {r[0] for r in existing}
+        
+        typo_rules = []
         for wrong, correct in DEFAULT_TYPOS.items():
-            key = ("typo", "typo_dict", wrong)
-            if key not in existing_set:
-                rules_to_add.append(
-                    PluginRule(
-                        plugin_name="typo",
-                        rule_type="typo_dict",
-                        pattern=wrong,
-                        replacement=correct,
-                        description=f"疑似错别字：'{wrong}'应为'{correct}'",
-                        severity="error",
-                        confidence=0.9,
-                    )
-                )
-
+            if wrong not in existing_patterns:
+                typo_rules.append(TypoRule(
+                    rule_type="typo_dict",
+                    pattern=wrong,
+                    replacement=correct,
+                    description=f"疑似错别字：'{wrong}'应为'{correct}'",
+                    severity="error",
+                    confidence=0.9,
+                ))
+        
         de_patterns = [
             (r"(\w)的(\w{1,4}了)", r"\1地\2", "动词前应使用'地'"),
-            (
-                r"(高兴|快速|认真|仔细|慢慢|轻轻|悄悄|静静)的(\w)",
-                r"\1地\2",
-                "副词修饰动词应使用'地'",
-            ),
+            (r"(高兴|快速|认真|仔细|慢慢|轻轻|悄悄|静静)的(\w)", r"\1地\2", "副词修饰动词应使用'地'"),
         ]
         for pattern, replacement, desc in de_patterns:
-            key = ("typo", "de_pattern", pattern)
-            if key not in existing_set:
-                rules_to_add.append(
-                    PluginRule(
-                        plugin_name="typo",
-                        rule_type="de_pattern",
-                        pattern=pattern,
-                        replacement=replacement,
-                        description=desc,
-                        severity="warning",
-                        confidence=0.7,
-                    )
-                )
-
+            if pattern not in existing_patterns:
+                typo_rules.append(TypoRule(
+                    rule_type="de_pattern",
+                    pattern=pattern,
+                    replacement=replacement,
+                    description=desc,
+                    severity="warning",
+                    confidence=0.7,
+                ))
+        
         for char in "哈嘻呵嘿啊吧嗯哦唔呜嘎咯":
-            key = ("typo", "repeat_whitelist", char)
-            if key not in existing_set:
-                rules_to_add.append(
-                    PluginRule(
-                        plugin_name="typo",
-                        rule_type="repeat_whitelist",
-                        pattern=char,
-                        description="合法重复字符",
-                    )
-                )
-
-        for rule in DEFAULT_POLITICAL_RULES:
-            key = ("political", "political_rule", rule["pattern"])
-            if key not in existing_set:
-                rules_to_add.append(
-                    PluginRule(
-                        plugin_name="political",
-                        rule_type="political_rule",
-                        pattern=rule["pattern"],
-                        replacement=rule.get("replacement"),
-                        description=rule["description"],
-                        severity=rule["severity"],
-                        confidence=rule["confidence"],
-                    )
-                )
-
-        for wrong, correct in DEFAULT_INSTITUTION_NAMES.items():
-            key = ("political", "institution_name", wrong)
-            if key not in existing_set:
-                rules_to_add.append(
-                    PluginRule(
-                        plugin_name="political",
-                        rule_type="institution_name",
-                        pattern=wrong,
-                        replacement=correct,
-                        description=f"机构名称不完整或有误，应为'{correct}'",
-                        severity="error",
-                        confidence=0.95,
-                    )
-                )
-
-        for wrong, (correct, desc) in DEFAULT_COLLOCATION_ERRORS.items():
-            key = ("collocation", "collocation_error", wrong)
-            if key not in existing_set:
-                rules_to_add.append(
-                    PluginRule(
-                        plugin_name="collocation",
-                        rule_type="collocation_error",
-                        pattern=wrong,
-                        replacement=correct,
-                        description=desc,
-                        severity="warning",
-                        confidence=0.9,
-                    )
-                )
-
-        for rule in rules_to_add:
+            if char not in existing_patterns:
+                typo_rules.append(TypoRule(
+                    rule_type="repeat_whitelist",
+                    pattern=char,
+                    description="合法重复字符",
+                ))
+        
+        for rule in typo_rules:
             session.add(rule)
-
-        if rules_to_add:
+        
+        if typo_rules:
             session.commit()
-            logger.info(f"已导入 {len(rules_to_add)} 条规则")
+            logger.info(f"typo_rules: 已导入 {len(typo_rules)} 条")
 
-        existing_words = session.execute(select(SensitiveWord.word)).fetchall()
-        existing_word_set = {w[0] for w in existing_words}
+        # political_rules
+        existing = session.execute(select(PoliticalRule.pattern)).fetchall()
+        existing_patterns = {r[0] for r in existing}
+        
+        political_rules = []
+        for rule in DEFAULT_POLITICAL_RULES:
+            if rule["pattern"] not in existing_patterns:
+                political_rules.append(PoliticalRule(
+                    rule_type="political_rule",
+                    pattern=rule["pattern"],
+                    replacement=rule.get("replacement"),
+                    description=rule["description"],
+                    severity=rule["severity"],
+                    confidence=rule["confidence"],
+                ))
+        
+        for wrong, correct in DEFAULT_INSTITUTION_NAMES.items():
+            if wrong not in existing_patterns:
+                political_rules.append(PoliticalRule(
+                    rule_type="institution_name",
+                    pattern=wrong,
+                    replacement=correct,
+                    description=f"机构名称不完整，应为'{correct}'",
+                    severity="error",
+                    confidence=0.95,
+                ))
+        
+        for rule in political_rules:
+            session.add(rule)
+        
+        if political_rules:
+            session.commit()
+            logger.info(f"political_rules: 已导入 {len(political_rules)} 条")
 
-        words_to_add = []
+        # political_prompts
+        if not session.execute(select(PoliticalPrompt)).fetchone():
+            session.add(PoliticalPrompt(
+                system_prompt=DEFAULT_POLITICAL_PROMPT,
+                description="政治差错检测提示词",
+                version="1.0.0",
+            ))
+            session.commit()
+            logger.info("political_prompts: 已导入")
+
+        # grammar_rules
+        existing = session.execute(select(GrammarRule.pattern)).fetchall()
+        existing_patterns = {r[0] for r in existing}
+        
+        grammar_rules = []
+        for pattern, replacement, desc, confidence in DEFAULT_GRAMMAR_WORD_ORDER:
+            if pattern not in existing_patterns:
+                grammar_rules.append(GrammarRule(
+                    rule_type="word_order",
+                    pattern=pattern,
+                    replacement=replacement,
+                    description=desc,
+                    confidence=confidence,
+                ))
+        
+        for pattern, replacement, desc, confidence in DEFAULT_GRAMMAR_INCOMPLETE:
+            if pattern not in existing_patterns:
+                grammar_rules.append(GrammarRule(
+                    rule_type="incomplete",
+                    pattern=pattern,
+                    replacement=replacement,
+                    description=desc,
+                    confidence=confidence,
+                ))
+        
+        for rule in grammar_rules:
+            session.add(rule)
+        
+        if grammar_rules:
+            session.commit()
+            logger.info(f"grammar_rules: 已导入 {len(grammar_rules)} 条")
+
+        # punctuation_rules
+        existing = session.execute(select(PunctuationRule.pattern)).fetchall()
+        existing_patterns = {r[0] for r in existing}
+        
+        punctuation_rules = []
+        for en, cn in DEFAULT_PUNCTUATION_MAPPING.items():
+            if en not in existing_patterns:
+                punctuation_rules.append(PunctuationRule(
+                    rule_type="en_cn_mapping",
+                    pattern=en,
+                    replacement=cn,
+                    description=f"英文标点'{en}'对应中文标点'{cn}'",
+                ))
+        
+        for rule in punctuation_rules:
+            session.add(rule)
+        
+        if punctuation_rules:
+            session.commit()
+            logger.info(f"punctuation_rules: 已导入 {len(punctuation_rules)} 条")
+
+        # collocation_rules
+        existing = session.execute(select(CollocationRule.pattern)).fetchall()
+        existing_patterns = {r[0] for r in existing}
+        
+        collocation_rules = []
+        for wrong, (correct, desc) in DEFAULT_COLLOCATION_ERRORS.items():
+            if wrong not in existing_patterns:
+                collocation_rules.append(CollocationRule(
+                    rule_type="collocation_error",
+                    pattern=wrong,
+                    replacement=correct,
+                    description=desc,
+                    confidence=0.9,
+                ))
+        
+        for rule in collocation_rules:
+            session.add(rule)
+        
+        if collocation_rules:
+            session.commit()
+            logger.info(f"collocation_rules: 已导入 {len(collocation_rules)} 条")
+
+        # collocation_prompts
+        if not session.execute(select(CollocationPrompt)).fetchone():
+            session.add(CollocationPrompt(
+                system_prompt=DEFAULT_COLLOCATION_PROMPT,
+                description="固定搭配检测提示词",
+                version="1.0.0",
+            ))
+            session.commit()
+            logger.info("collocation_prompts: 已导入")
+
+        # ideology_prompts
+        if not session.execute(select(IdeologyPrompt)).fetchone():
+            session.add(IdeologyPrompt(
+                system_prompt=DEFAULT_IDEOLOGY_PROMPT,
+                description="意识形态风险检测提示词",
+                version="1.0.0",
+            ))
+            session.commit()
+            logger.info("ideology_prompts: 已导入")
+
+        # knowledge_prompts
+        if not session.execute(select(KnowledgePrompt)).fetchone():
+            session.add(KnowledgePrompt(
+                system_prompt=DEFAULT_KNOWLEDGE_PROMPT,
+                description="知识错误检测提示词",
+                version="1.0.0",
+            ))
+            session.commit()
+            logger.info("knowledge_prompts: 已导入")
+
+        # sensitive_words
+        existing = session.execute(select(SensitiveWord.word)).fetchall()
+        existing_words = {r[0] for r in existing}
+        
+        sensitive_words = []
         for category, words in DEFAULT_SENSITIVE_WORDS.items():
             for word in words:
-                if word not in existing_word_set:
-                    words_to_add.append(
-                        SensitiveWord(
-                            word=word,
-                            category=category,
-                            severity="error" if category != "advertising" else "warning",
-                            source="default",
-                        )
-                    )
-
-        for word in words_to_add:
+                if word not in existing_words:
+                    sensitive_words.append(SensitiveWord(
+                        word=word,
+                        category=category,
+                        severity="error" if category != "advertising" else "warning",
+                        source="default",
+                    ))
+        
+        for word in sensitive_words:
             session.add(word)
-
-        if words_to_add:
+        
+        if sensitive_words:
             session.commit()
-            logger.info(f"已导入 {len(words_to_add)} 条敏感词")
+            logger.info(f"sensitive_words: 已导入 {len(sensitive_words)} 条")
 
-        existing_prompts = session.execute(select(PluginPrompt.plugin_name)).fetchall()
-        existing_prompt_set = {p[0] for p in existing_prompts}
-
-        prompts_to_add = []
-        for plugin_name, prompt_text in DEFAULT_SYSTEM_PROMPTS.items():
-            if plugin_name not in existing_prompt_set:
-                prompts_to_add.append(
-                    PluginPrompt(
-                        plugin_name=plugin_name,
-                        system_prompt=prompt_text,
-                        description=f"{plugin_name} 插件系统提示词",
-                        version="1.0.0",
-                    )
-                )
-
-        for prompt in prompts_to_add:
-            session.add(prompt)
-
-        if prompts_to_add:
-            session.commit()
-            logger.info(f"已导入 {len(prompts_to_add)} 条提示词")
+        logger.info("规则初始化完成")
 
 
 if __name__ == "__main__":

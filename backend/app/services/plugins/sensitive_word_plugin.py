@@ -1,7 +1,7 @@
 """
 敏感词过滤插件
 支持政治、暴力、色情、违禁、广告等类别的敏感词检测
-基于 AC 自动机高效匹配，敏感词从数据库加载
+基于 AC 自动机高效匹配，使用独立敏感词表
 """
 import re
 from typing import Optional
@@ -9,7 +9,7 @@ from typing import Optional
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
-from app.services.rule_service import rule_service
+from app.services.rule_services.sensitive_word_service import sensitive_word_service
 
 logger = get_logger(__name__)
 
@@ -82,14 +82,12 @@ class ACAutomaton:
 
 
 DEFAULT_SENSITIVE_WORDS = {
-    "political": [],
     "violence": [
         "暴力袭击",
         "恐怖袭击",
         "炸弹制作",
         "枪支制造",
     ],
-    "pornography": [],
     "advertising": [
         "免费领取",
         "点击领取",
@@ -131,19 +129,17 @@ class SensitiveWordPlugin(BasePlugin):
     display_name = "敏感词过滤"
     description = "过滤政治、暴力、色情、违禁、广告等类别的敏感词"
     category = "traditional"
-    version = "2.0.0"
+    version = "3.0.0"
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
         self._ac: Optional[ACAutomaton] = None
-        self.severity_map: dict[str, str] = {}
-        self.category_name_map: dict[str, str] = {}
+        self.severity_map: dict[str, str] = DEFAULT_SEVERITY_MAP.copy()
+        self.category_name_map: dict[str, str] = DEFAULT_CATEGORY_NAME_MAP.copy()
 
     async def initialize(self) -> None:
-        """从数据库加载敏感词"""
+        """从独立表加载敏感词"""
         self._ac = ACAutomaton()
-        self._load_severity_map()
-        self._load_category_name_map()
         self._load_sensitive_words()
 
         custom_words = self.config.get("custom_words", {})
@@ -156,31 +152,9 @@ class SensitiveWordPlugin(BasePlugin):
         total = sum(len(words) for words in self._get_all_words().values())
         logger.info(f"敏感词库加载完成，共 {total} 个词条")
 
-    def _load_severity_map(self) -> None:
-        """加载严重程度映射"""
-        rules = rule_service.get_rules_by_plugin("sensitive_word", "severity_map")
-        if rules:
-            self.severity_map = {}
-            for r in rules:
-                if r.metadata and "severity" in r.metadata:
-                    self.severity_map[r.pattern] = r.metadata["severity"]
-        else:
-            self.severity_map = DEFAULT_SEVERITY_MAP.copy()
-
-    def _load_category_name_map(self) -> None:
-        """加载类别名称映射"""
-        rules = rule_service.get_rules_by_plugin("sensitive_word", "category_name_map")
-        if rules:
-            self.category_name_map = {}
-            for r in rules:
-                if r.metadata and "name" in r.metadata:
-                    self.category_name_map[r.pattern] = r.metadata["name"]
-        else:
-            self.category_name_map = DEFAULT_CATEGORY_NAME_MAP.copy()
-
     def _load_sensitive_words(self) -> None:
-        """加载敏感词库"""
-        db_words = rule_service.get_sensitive_words()
+        """从独立表加载敏感词"""
+        db_words = sensitive_word_service.get_all_words()
         if db_words:
             for category, words in db_words.items():
                 for word in words:
@@ -192,7 +166,7 @@ class SensitiveWordPlugin(BasePlugin):
 
     def _get_all_words(self) -> dict[str, list[str]]:
         """获取所有敏感词（用于统计）"""
-        db_words = rule_service.get_sensitive_words()
+        db_words = sensitive_word_service.get_all_words()
         if db_words:
             return db_words
         return DEFAULT_SENSITIVE_WORDS

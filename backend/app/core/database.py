@@ -1,12 +1,13 @@
 """
 数据库连接管理
 """
+from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
 )
-from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 from app.core.config import settings
 
@@ -16,6 +17,15 @@ engine = create_async_engine(
     max_overflow=settings.DB_MAX_OVERFLOW,
     echo=settings.DEBUG,
 )
+
+sync_engine = create_engine(
+    settings.DATABASE_URL.replace("+asyncpg", ""),
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
+    echo=settings.DEBUG,
+)
+
+SessionLocal = sessionmaker(bind=sync_engine, autoflush=False, autocommit=False)
 
 async_session_factory = async_sessionmaker(
     engine,

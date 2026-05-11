@@ -1,7 +1,7 @@
 """
 政治差错检测插件
 检测涉及国家政策、政府机构、领导人姓名/职务、涉台表述等政治性错误
-规则从数据库加载
+使用独立规则表，支持模块化配置
 """
 import re
 from typing import Optional
@@ -10,7 +10,7 @@ from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
-from app.services.rule_service import rule_service
+from app.services.rule_services.political_service import political_rule_service
 
 logger = get_logger(__name__)
 
@@ -78,7 +78,7 @@ class PoliticalPlugin(BasePlugin):
     display_name = "政治差错检测"
     description = "检测涉及国家政策、政府机构、领导人姓名/职务、涉台表述等政治性错误"
     category = "ai"
-    version = "2.0.0"
+    version = "3.0.0"
 
     def __init__(self, config: Optional[dict] = None):
         super().__init__(config)
@@ -87,40 +87,25 @@ class PoliticalPlugin(BasePlugin):
         self.system_prompt: str = ""
 
     async def initialize(self) -> None:
-        """从数据库加载规则"""
-        self._load_political_rules()
-        self._load_institution_names()
-        self._load_system_prompt()
+        """从独立表加载规则"""
+        self._load_rules()
 
         logger.info(
             f"政治差错插件初始化完成: 政治规则{len(self.political_rules)}条, "
             f"机构名称{len(self.institution_names)}条"
         )
 
-    def _load_political_rules(self) -> None:
-        """加载政治表述规则"""
-        rules = rule_service.get_rules_by_plugin("political", "political_rule")
-        if rules:
-            self.political_rules = []
-            for r in rules:
-                severity = IssueSeverity.ERROR if r.severity == "error" else IssueSeverity.WARNING
-                self.political_rules.append(
-                    (r.pattern, r.replacement, r.description or "", severity, r.confidence)
-                )
-        else:
+    def _load_rules(self) -> None:
+        """从独立表加载规则"""
+        self.political_rules = political_rule_service.get_political_rules()
+        if not self.political_rules:
             self.political_rules = DEFAULT_POLITICAL_RULES.copy()
 
-    def _load_institution_names(self) -> None:
-        """加载机构名称规则"""
-        rules = rule_service.get_rules_by_plugin("political", "institution_name")
-        if rules:
-            self.institution_names = {r.pattern: r.replacement for r in rules if r.replacement}
-        else:
+        self.institution_names = political_rule_service.get_institution_names()
+        if not self.institution_names:
             self.institution_names = DEFAULT_INSTITUTION_NAMES.copy()
 
-    def _load_system_prompt(self) -> None:
-        """加载系统提示词"""
-        prompt = rule_service.get_prompt_by_plugin("political")
+        prompt = political_rule_service.get_prompt()
         if prompt:
             self.system_prompt = prompt
         else:
