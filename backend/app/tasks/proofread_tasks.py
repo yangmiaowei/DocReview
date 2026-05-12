@@ -15,7 +15,7 @@ from app.models.models import ProofreadTask, ProofreadIssue, TaskStatus
 from app.services.pipeline import ProofreadContext, ProofreadIssueDTO
 from app.services.plugin_registry import register_all_plugins, load_plugin_configs_from_db
 from app.tasks.celery_app import celery_app
-from app.tasks.runner import execute_task
+from app.tasks.runner import execute_task, update_heartbeat
 
 logger = get_logger(__name__)
 
@@ -119,6 +119,7 @@ def execute_proofread_task(self, task_id: str, text: str, enabled_plugins: list[
 
             task.status = TaskStatus.PROCESSING
             task.started_at = datetime.now(timezone.utc)
+            task.last_heartbeat = datetime.now(timezone.utc)
             task.celery_task_id = self.request.id
             await session.commit()
 
@@ -127,6 +128,13 @@ def execute_proofread_task(self, task_id: str, text: str, enabled_plugins: list[
                 state="PROGRESS",
                 meta={"progress": progress, "message": message},
             )
+            
+            try:
+                loop = asyncio.get_event_loop()
+                loop.create_task(update_heartbeat(task_id, session_factory))
+            except Exception:
+                pass
+            
             try:
                 import redis
                 from app.core.config import settings

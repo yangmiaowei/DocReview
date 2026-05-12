@@ -41,6 +41,29 @@ def _create_task_session_factory():
     return task_engine, task_session_factory
 
 
+async def update_heartbeat(task_id: str, session_factory: async_sessionmaker):
+    """
+    更新任务心跳时间
+
+    Args:
+        task_id: 任务ID
+        session_factory: 数据库会话工厂
+    """
+    try:
+        async with session_factory() as session:
+            stmt = select(ProofreadTask).where(ProofreadTask.id == UUID(task_id))
+            result = await session.execute(stmt)
+            task = result.scalar_one_or_none()
+
+            if task:
+                task.last_heartbeat = datetime.now(timezone.utc)
+                await session.commit()
+            else:
+                logger.warning(f"任务 {task_id} 不存在，无法更新心跳")
+    except Exception as e:
+        logger.error(f"更新心跳时出错: {task_id}, 错误: {e}", exc_info=True)
+
+
 async def mark_task_failed(
     task_id: str,
     error_message: str,

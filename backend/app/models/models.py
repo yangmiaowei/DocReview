@@ -122,6 +122,7 @@ class ProofreadTask(Base):
     )
     started_at = Column(DateTime(timezone=True), nullable=True, comment="开始时间")
     completed_at = Column(DateTime(timezone=True), nullable=True, comment="完成时间")
+    last_heartbeat = Column(DateTime(timezone=True), nullable=True, comment="最后心跳时间")
     error_message = Column(Text, nullable=True, comment="错误信息")
 
     # 关联

@@ -102,6 +102,29 @@ services:
       --concurrency=4
       --max-tasks-per-child=100
 
+  # Celery Beat (定时任务调度器)
+  celery-beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: docreview-celery-beat
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DATABASE_URL: postgresql+asyncpg://docreview:docreview@postgres:5432/docreview
+      REDIS_URL: redis://redis:6379/0
+      CELERY_BROKER_URL: redis://redis:6379/2
+      CELERY_RESULT_BACKEND: redis://redis:6379/3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      celery -A app.tasks.celery_app:celery_app beat
+      --loglevel=info
+
   # Celery Flower 监控（可选）
   celery-flower:
     build:
