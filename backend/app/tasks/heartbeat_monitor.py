@@ -5,7 +5,7 @@ import asyncio
 from datetime import datetime, timezone, timedelta
 from logging import getLogger
 
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, func
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.config import settings
@@ -51,7 +51,7 @@ async def check_timeout_tasks():
 
             stmt = select(ProofreadTask).where(
                 and_(
-                    ProofreadTask.status == TaskStatus.PROCESSING,
+                    func.lower(ProofreadTask.status) == TaskStatus.PROCESSING.value.lower(),
                     (
                         (ProofreadTask.last_heartbeat < heartbeat_timeout) |
                         (ProofreadTask.last_heartbeat.is_(None) & (ProofreadTask.started_at < task_timeout))
@@ -87,12 +87,6 @@ async def check_timeout_tasks():
         logger.error(f"检测超时任务时出错: {e}", exc_info=True)
     finally:
         await monitor_engine.dispose()
-
-
-@asyncio.coroutine
-def run_check_timeout_tasks():
-    """异步包装器"""
-    return check_timeout_tasks()
 
 
 @celery_app.task(name="app.tasks.heartbeat_monitor.check_timeout_tasks_periodic")
