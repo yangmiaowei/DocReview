@@ -9,6 +9,7 @@ import {
   Card,
   Typography,
   message,
+  Popconfirm,
 } from 'antd';
 import {
   EyeOutlined,
@@ -18,6 +19,7 @@ import {
   SyncOutlined,
   CloseCircleOutlined,
   SafetyCertificateOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 
@@ -56,6 +58,16 @@ export default function TaskListPage() {
       message.error('加载任务列表失败');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDelete = async (taskId: string) => {
+    try {
+      await taskApi.delete(taskId);
+      message.success('删除成功');
+      fetchTasks();
+    } catch {
+      message.error('删除失败');
     }
   };
 
@@ -130,15 +142,34 @@ export default function TaskListPage() {
     {
       title: '操作',
       key: 'action',
-      width: 100,
+      width: 140,
       render: (_: unknown, record: ProofreadTask) => (
-        <Button
-          type="link"
-          icon={<EyeOutlined />}
-          onClick={() => navigate(`/tasks/${record.id}`)}
-        >
-          查看
-        </Button>
+        <Space>
+          <Button
+            type="link"
+            size="small"
+            icon={<EyeOutlined />}
+            onClick={() => navigate(`/tasks/${record.id}`)}
+          >
+            查看
+          </Button>
+          <Popconfirm
+            title="确定删除该任务？"
+            description="删除后将无法恢复"
+            onConfirm={() => handleDelete(record.id)}
+            okText="确定"
+            cancelText="取消"
+          >
+            <Button
+              type="link"
+              size="small"
+              danger
+              icon={<DeleteOutlined />}
+            >
+              删除
+            </Button>
+          </Popconfirm>
+        </Space>
       ),
     },
   ];

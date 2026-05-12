@@ -124,6 +124,7 @@ class ProofreadTask(Base):
     completed_at = Column(DateTime(timezone=True), nullable=True, comment="完成时间")
     last_heartbeat = Column(DateTime(timezone=True), nullable=True, comment="最后心跳时间")
     error_message = Column(Text, nullable=True, comment="错误信息")
+    deleted_at = Column(DateTime(timezone=True), nullable=True, index=True, comment="软删除时间")
 
     # 关联
     document = relationship("Document", back_populates="tasks")
@@ -133,6 +134,7 @@ class ProofreadTask(Base):
         Index("idx_tasks_status", "status"),
         Index("idx_tasks_created_at", "created_at"),
         Index("idx_tasks_document_id", "document_id"),
+        Index("idx_tasks_deleted_at", "deleted_at"),
     )
 
 

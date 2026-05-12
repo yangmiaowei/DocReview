@@ -184,6 +184,7 @@ pytest tests/ -v --cov=app
 | GET | `/api/v1/tasks` | 任务列表（支持状态筛选） |
 | GET | `/api/v1/tasks/{id}` | 任务详情（含文档内容和问题列表） |
 | POST | `/api/v1/tasks/{id}/confirm` | 确认校对结果（状态：completed → confirmed） |
+| DELETE | `/api/v1/tasks/{id}` | 删除任务（软删除） |
 | GET | `/api/v1/tasks/{id}/statistics` | 任务统计信息 |
 | GET | `/api/v1/tasks/{id}/export` | 导出修改后的文档（保持原格式） |
 
@@ -228,6 +229,15 @@ pytest tests/ -v --cov=app
 |------|------|------|
 | GET | `/api/v1/sse/tasks/{id}/progress` | SSE 实时进度推送 |
 | GET | `/health` | 健康检查 |
+
+---
+
+## 任务删除说明
+
+- **删除方式**：软删除，设置 `deleted_at` 时间戳，数据仍保留在数据库中
+- **删除范围**：任务本身，关联的校对问题（issues）仍保留
+- **处理中任务**：若任务状态为 `processing`，会尝试撤销 Celery 异步任务
+- **已删除任务**：无法查询、操作或导出，返回 404 错误
 
 ---
 

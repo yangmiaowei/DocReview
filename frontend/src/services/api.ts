@@ -161,6 +161,10 @@ export const taskApi = {
     });
     return data;
   },
+
+  delete: async (taskId: string): Promise<void> => {
+    await api.delete(`/tasks/${taskId}`);
+  },
 };
 
 // ==================== 插件 ====================

@@ -34,6 +34,7 @@ from app.schemas.schemas import (
     TaskStatistics,
 )
 from app.tasks.proofread_tasks import execute_proofread_task
+from app.tasks.celery_app import celery_app
 
 logger = get_logger(__name__)
 router = APIRouter(prefix="/tasks", tags=["校对任务"])
@@ -139,8 +140,8 @@ async def list_tasks(
     db: AsyncSession = Depends(get_db),
 ):
     """获取校对任务列表"""
-    stmt = select(ProofreadTask).order_by(ProofreadTask.created_at.desc())
-    count_stmt = select(func.count(ProofreadTask.id))
+    stmt = select(ProofreadTask).where(ProofreadTask.deleted_at.is_(None)).order_by(ProofreadTask.created_at.desc())
+    count_stmt = select(func.count(ProofreadTask.id)).where(ProofreadTask.deleted_at.is_(None))
 
     if status:
         stmt = stmt.where(ProofreadTask.status == status)
@@ -175,12 +176,13 @@ async def get_task(
         select(ProofreadTask)
         .options(selectinload(ProofreadTask.issues))
         .where(ProofreadTask.id == task_id)
+        .where(ProofreadTask.deleted_at.is_(None))
     )
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()
 
     if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
 
     doc_stmt = select(Document).where(Document.id == task.document_id)
     doc_result = await db.execute(doc_stmt)
@@ -203,12 +205,15 @@ async def confirm_task(
     db: AsyncSession = Depends(get_db),
 ):
     """确认校对结果（状态：已完成 → 已确认）"""
-    stmt = select(ProofreadTask).where(ProofreadTask.id == task_id)
+    stmt = select(ProofreadTask).where(
+        ProofreadTask.id == task_id,
+        ProofreadTask.deleted_at.is_(None),
+    )
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()
 
     if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
 
     if task.status != TaskStatus.COMPLETED:
         raise HTTPException(
@@ -220,6 +225,40 @@ async def confirm_task(
     await db.flush()
 
     return TaskResponse.model_validate(task)
+
+
+@router.delete(
+    "/{task_id}",
+    status_code=204,
+    summary="删除校对任务",
+    description="软删除任务及其关联数据",
+)
+async def delete_task(
+    task_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+):
+    """删除校对任务（软删除）"""
+    stmt = select(ProofreadTask).where(ProofreadTask.id == task_id)
+    result = await db.execute(stmt)
+    task = result.scalar_one_or_none()
+
+    if not task:
+        raise HTTPException(status_code=404, detail="任务不存在")
+
+    if task.deleted_at:
+        raise HTTPException(status_code=400, detail="任务已被删除")
+
+    if task.status == TaskStatus.PROCESSING and task.celery_task_id:
+        try:
+            celery_app.control.revoke(task.celery_task_id, terminate=True)
+            logger.info(f"已撤销 Celery 任务: {task.celery_task_id}")
+        except Exception as e:
+            logger.warning(f"撤销 Celery 任务失败: {e}")
+
+    task.deleted_at = datetime.now(timezone.utc)
+    await db.commit()
+
+    logger.info(f"任务已删除: {task_id}")
 
 
 @router.get(
@@ -236,12 +275,13 @@ async def get_task_statistics(
         select(ProofreadTask)
         .options(selectinload(ProofreadTask.issues))
         .where(ProofreadTask.id == task_id)
+        .where(ProofreadTask.deleted_at.is_(None))
     )
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()
 
     if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
 
     issues_by_category = {}
     issues_by_severity = {}
@@ -290,6 +330,14 @@ async def update_issue_action(
     db: AsyncSession = Depends(get_db),
 ):
     """操作单个校对问题"""
+    task_stmt = select(ProofreadTask.id).where(
+        ProofreadTask.id == task_id,
+        ProofreadTask.deleted_at.is_(None),
+    )
+    task_result = await db.execute(task_stmt)
+    if not task_result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
+
     stmt = select(ProofreadIssue).where(
         ProofreadIssue.id == issue_id,
         ProofreadIssue.task_id == task_id,
@@ -318,6 +366,14 @@ async def batch_update_issue_action(
     db: AsyncSession = Depends(get_db),
 ):
     """批量操作校对问题"""
+    task_stmt = select(ProofreadTask.id).where(
+        ProofreadTask.id == task_id,
+        ProofreadTask.deleted_at.is_(None),
+    )
+    task_result = await db.execute(task_stmt)
+    if not task_result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
+
     stmt = select(ProofreadIssue).where(
         ProofreadIssue.task_id == task_id,
         ProofreadIssue.id.in_(request.issue_ids),
@@ -352,6 +408,14 @@ async def list_task_issues(
     db: AsyncSession = Depends(get_db),
 ):
     """获取任务的校对问题列表（支持筛选）"""
+    task_stmt = select(ProofreadTask.id).where(
+        ProofreadTask.id == task_id,
+        ProofreadTask.deleted_at.is_(None),
+    )
+    task_result = await db.execute(task_stmt)
+    if not task_result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
+
     stmt = select(ProofreadIssue).where(ProofreadIssue.task_id == task_id)
 
     if category:
@@ -381,6 +445,14 @@ async def edit_issue(
     db: AsyncSession = Depends(get_db),
 ):
     """编辑校对问题"""
+    task_stmt = select(ProofreadTask.id).where(
+        ProofreadTask.id == task_id,
+        ProofreadTask.deleted_at.is_(None),
+    )
+    task_result = await db.execute(task_stmt)
+    if not task_result.scalar_one_or_none():
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
+
     stmt = select(ProofreadIssue).where(
         ProofreadIssue.id == issue_id,
         ProofreadIssue.task_id == task_id,
@@ -414,12 +486,13 @@ async def export_document(
         select(ProofreadTask)
         .options(selectinload(ProofreadTask.issues))
         .where(ProofreadTask.id == task_id)
+        .where(ProofreadTask.deleted_at.is_(None))
     )
     result = await db.execute(stmt)
     task = result.scalar_one_or_none()
 
     if not task:
-        raise HTTPException(status_code=404, detail="任务不存在")
+        raise HTTPException(status_code=404, detail="任务不存在或已被删除")
 
     if task.status not in (TaskStatus.COMPLETED, TaskStatus.CONFIRMED):
         raise HTTPException(

@@ -35,6 +35,7 @@ import {
   AimOutlined,
   EditOutlined,
   DownloadOutlined,
+  DeleteOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 
@@ -194,6 +195,17 @@ export default function TaskDetailPage() {
     }
   };
 
+  const handleDelete = async () => {
+    if (!taskId) return;
+    try {
+      await taskApi.delete(taskId);
+      message.success('删除成功');
+      navigate('/tasks');
+    } catch {
+      message.error('删除失败');
+    }
+  };
+
   const filteredIssues = useMemo(() => {
     if (!task) return [];
     return task.issues.filter((issue) => {
@@ -328,6 +340,17 @@ export default function TaskDetailPage() {
             导出文档
           </Button>
         )}
+        <Popconfirm
+          title="确定删除该任务？"
+          description="删除后将无法恢复"
+          onConfirm={handleDelete}
+          okText="确定"
+          cancelText="取消"
+        >
+          <Button danger icon={<DeleteOutlined />}>
+            删除任务
+          </Button>
+        </Popconfirm>
       </Space>
 
       <Card style={{ marginBottom: 16 }} size="small">
