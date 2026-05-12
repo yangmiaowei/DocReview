@@ -11,7 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.logging import get_logger
-from app.models.models import ProofreadTask, ProofreadIssue, TaskStatus
+from app.models.models import ProofreadTask, ProofreadIssue, TaskStatus, IssueSeverity
 from app.services.pipeline import ProofreadContext, ProofreadIssueDTO
 from app.services.plugin_registry import register_all_plugins, load_plugin_configs_from_db
 from app.tasks.celery_app import celery_app
@@ -74,7 +74,7 @@ def _deduplicate_issues(issues: List[ProofreadIssueDTO]) -> List[ProofreadIssueD
                 should_replace = True
             elif current_len == last_len and current.confidence > last.confidence:
                 should_replace = True
-            elif current.severity.value == "error" and last.severity.value != "error":
+            elif current.severity == IssueSeverity.ERROR and last.severity != IssueSeverity.ERROR:
                 should_replace = True
 
             if should_replace:
@@ -185,9 +185,9 @@ def execute_proofread_task(self, task_id: str, text: str, enabled_plugins: list[
                 )
                 session.add(issue)
 
-                if issue_dto.severity.value == "error":
+                if issue_dto.severity == IssueSeverity.ERROR:
                     error_count += 1
-                elif issue_dto.severity.value == "warning":
+                elif issue_dto.severity == IssueSeverity.WARNING:
                     warning_count += 1
 
             stmt = select(ProofreadTask).where(ProofreadTask.id == UUID(task_id))

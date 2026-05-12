@@ -9,6 +9,7 @@ from typing import Optional
 
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
+from app.core.normalizers import normalize_severity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
 from app.services.rule_services.knowledge_service import knowledge_rule_service
@@ -84,12 +85,6 @@ class KnowledgePlugin(BasePlugin):
                 )
 
                 for item in result.get("issues", []):
-                    severity_map = {
-                        "error": IssueSeverity.ERROR,
-                        "warning": IssueSeverity.WARNING,
-                        "info": IssueSeverity.INFO,
-                    }
-
                     original = item.get("original_text", "")
                     pos = text.find(original, offset)
                     line_num = text[:pos].count("\n") + 1 if pos >= 0 else None
@@ -97,9 +92,7 @@ class KnowledgePlugin(BasePlugin):
                     issues.append(
                         ProofreadIssueDTO(
                             category=IssueCategory.KNOWLEDGE,
-                            severity=severity_map.get(
-                                item.get("severity", "warning"), IssueSeverity.WARNING
-                            ),
+                            severity=normalize_severity(item.get("severity")),
                             original_text=original,
                             suggested_text=item.get("suggested_text"),
                             description=item.get("description", "知识性错误"),

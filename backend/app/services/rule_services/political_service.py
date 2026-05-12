@@ -8,6 +8,7 @@ from app.core.database import SessionLocal
 from app.core.logging import get_logger
 from app.models.plugins.political import PoliticalRule, PoliticalPrompt
 from app.models.models import IssueSeverity
+from app.core.normalizers import normalize_severity
 
 logger = get_logger(__name__)
 
@@ -30,7 +31,7 @@ class PoliticalRuleService:
         rules = self.get_rules_by_type("political_rule")
         result = []
         for r in rules:
-            severity = IssueSeverity.ERROR if r.severity == "error" else IssueSeverity.WARNING
+            severity = normalize_severity(r.severity)
             result.append((r.pattern, r.replacement, r.description or "", severity, r.confidence))
         return result
 

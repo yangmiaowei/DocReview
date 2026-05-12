@@ -8,6 +8,7 @@ from typing import Optional
 
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
+from app.core.normalizers import normalize_severity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.rule_services.sensitive_word_service import sensitive_word_service
 
@@ -192,9 +193,7 @@ class SensitiveWordPlugin(BasePlugin):
             ctx_end = min(len(text), pos + len(word) + 15)
 
             severity_str = self.severity_map.get(category, "warning")
-            severity = (
-                IssueSeverity.ERROR if severity_str == "error" else IssueSeverity.WARNING
-            )
+            severity = normalize_severity(severity_str)
 
             issues.append(
                 ProofreadIssueDTO(

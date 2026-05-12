@@ -8,6 +8,7 @@ from typing import Optional
 
 from app.core.logging import get_logger
 from app.models.models import IssueCategory, IssueSeverity
+from app.core.normalizers import normalize_severity
 from app.services.pipeline import BasePlugin, ProofreadContext, ProofreadIssueDTO
 from app.services.llm_client import llm_client, chunk_text
 from app.services.rule_services.political_service import political_rule_service
@@ -203,9 +204,7 @@ class PoliticalPlugin(BasePlugin):
                     issues.append(
                         ProofreadIssueDTO(
                             category=IssueCategory.POLITICAL,
-                            severity=IssueSeverity.ERROR
-                            if item.get("severity") == "error"
-                            else IssueSeverity.WARNING,
+                            severity=normalize_severity(item.get("severity")),
                             original_text=original,
                             suggested_text=item.get("suggested_text"),
                             description=item.get("description", "政治性表述问题"),
