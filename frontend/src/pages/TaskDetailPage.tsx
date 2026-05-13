@@ -234,76 +234,143 @@ export default function TaskDetailPage() {
     }
   }, []);
 
-  const renderDocumentContent = useMemo(() => {
-    if (!task?.document_content) return null;
+  const getDisplayText = useCallback((issue: ProofreadIssue): string => {
+    switch (issue.action) {
+      case 'accepted':
+        return issue.suggested_text || issue.original_text;
+      case 'edited':
+        return issue.edited_text || issue.original_text;
+      default:
+        return issue.original_text;
+    }
+  }, []);
 
-    const content = task.document_content;
-    const issuesWithPositions = filteredIssues
+  interface PositionMapping {
+    previewStart: number;
+    previewEnd: number;
+    originalStart: number;
+    originalEnd: number;
+    issueId: string;
+  }
+
+  const buildPreviewContent = useCallback((
+    originalContent: string,
+    issues: ProofreadIssue[]
+  ): { previewContent: string; mappings: PositionMapping[] } => {
+    const sortedIssues = issues
       .filter((i) => i.position_start !== null && i.position_end !== null)
-      .sort((a, b) => (a.position_start ?? 0) - (b.position_start ?? 0));
+      .sort((a, b) => a.position_start! - b.position_start!);
 
-    if (issuesWithPositions.length === 0) {
-      return <Text style={{ whiteSpace: 'pre-wrap' }}>{content}</Text>;
+    const mappings: PositionMapping[] = [];
+    let previewContent = '';
+    let previewPos = 0;
+    let lastOriginalEnd = 0;
+
+    for (const issue of sortedIssues) {
+      const origStart = issue.position_start!;
+      const origEnd = issue.position_end!;
+
+      if (origStart > lastOriginalEnd) {
+        const normalText = originalContent.slice(lastOriginalEnd, origStart);
+        previewContent += normalText;
+        previewPos += normalText.length;
+      }
+
+      const displayText = getDisplayText(issue);
+
+      mappings.push({
+        previewStart: previewPos,
+        previewEnd: previewPos + displayText.length,
+        originalStart: origStart,
+        originalEnd: origEnd,
+        issueId: issue.id,
+      });
+
+      previewContent += displayText;
+      previewPos += displayText.length;
+      lastOriginalEnd = origEnd;
+    }
+
+    if (lastOriginalEnd < originalContent.length) {
+      previewContent += originalContent.slice(lastOriginalEnd);
+    }
+
+    return { previewContent, mappings };
+  }, [getDisplayText]);
+
+  const { previewContent, mappings } = useMemo(() => {
+    if (!task?.document_content) return { previewContent: '', mappings: [] };
+    return buildPreviewContent(task.document_content, filteredIssues);
+  }, [task?.document_content, filteredIssues, buildPreviewContent]);
+
+  const renderDocumentContent = useMemo(() => {
+    if (!previewContent || mappings.length === 0) {
+      if (!task?.document_content) return null;
+      return <Text style={{ whiteSpace: 'pre-wrap' }}>{task.document_content}</Text>;
     }
 
     const elements: React.ReactNode[] = [];
     let lastIndex = 0;
 
-    issuesWithPositions.forEach((issue, idx) => {
-      const start = issue.position_start!;
-      const end = issue.position_end!;
-
-      // 跳过与前一个 issue 重叠的情况（防御性编程）
-      if (start < lastIndex) {
-        return;
-      }
-
-      if (start > lastIndex) {
+    for (const mapping of mappings) {
+      if (mapping.previewStart > lastIndex) {
         elements.push(
-          <span key={`text-${idx}`}>{content.slice(lastIndex, start)}</span>
+          <span key={`text-${mapping.previewStart}`}>
+            {previewContent.slice(lastIndex, mapping.previewStart)}
+          </span>
         );
       }
 
-      const config = severityConfig[issue.severity];
-      const isHighlighted = highlightedIssueId === issue.id;
+      const issue = filteredIssues.find((i) => i.id === mapping.issueId);
+      if (issue) {
+        const config = severityConfig[issue.severity];
+        const isHighlighted = highlightedIssueId === issue.id;
 
-      elements.push(
-        <Tooltip
-          key={`issue-${issue.id}`}
-          title={
-            <div>
-              <div><strong>{categoryLabels[issue.category]}</strong></div>
-              <div>{issue.description}</div>
-              {issue.suggested_text && <div>建议：{issue.suggested_text}</div>}
-            </div>
-          }
-        >
-          <span
-            ref={(el) => {
-              if (el) issueRefs.current.set(issue.id, el);
-            }}
-            style={{
-              backgroundColor: isHighlighted ? '#ffe58f' : config.bgColor,
-              color: config.color,
-              borderBottom: `2px solid ${config.color}`,
-              cursor: 'pointer',
-              transition: 'background-color 0.3s',
-            }}
-          >
-            {content.slice(start, end)}
-          </span>
-        </Tooltip>
-      );
+        const tooltipContent = (
+          <div>
+            <div><strong>{categoryLabels[issue.category]}</strong></div>
+            <div>{issue.description}</div>
+            {issue.action === 'accepted' && issue.suggested_text && (
+              <div>已采纳：{issue.suggested_text}</div>
+            )}
+            {issue.action === 'edited' && issue.edited_text && (
+              <div>已修改为：{issue.edited_text}</div>
+            )}
+            {issue.action === 'pending' && issue.suggested_text && (
+              <div>建议：{issue.suggested_text}</div>
+            )}
+          </div>
+        );
 
-      lastIndex = end;
-    });
+        elements.push(
+          <Tooltip key={mapping.issueId} title={tooltipContent}>
+            <span
+              ref={(el) => {
+                if (el) issueRefs.current.set(issue.id, el);
+              }}
+              style={{
+                backgroundColor: isHighlighted ? '#ffe58f' : config.bgColor,
+                color: config.color,
+                borderBottom: `2px solid ${config.color}`,
+                cursor: 'pointer',
+                transition: 'background-color 0.3s',
+              }}
+            >
+              {previewContent.slice(mapping.previewStart, mapping.previewEnd)}
+            </span>
+          </Tooltip>
+        );
+      }
 
-    if (lastIndex < content.length) {
-      elements.push(<span key="text-end">{content.slice(lastIndex)}</span>);
+      lastIndex = mapping.previewEnd;
+    }
+
+    if (lastIndex < previewContent.length) {
+      elements.push(<span key="text-end">{previewContent.slice(lastIndex)}</span>);
     }
 
     return <Text style={{ whiteSpace: 'pre-wrap' }}>{elements}</Text>;
-  }, [task?.document_content, filteredIssues, highlightedIssueId]);
+  }, [previewContent, mappings, filteredIssues, highlightedIssueId, task?.document_content]);
 
   if (loading) {
     return (
