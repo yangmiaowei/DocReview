@@ -121,11 +121,20 @@ export default function TaskDetailPage() {
   }, [task?.status]);
 
   const handleAction = async (issueId: string, action: IssueAction) => {
-    if (!taskId) return;
+    if (!taskId || !task) return;
     try {
-      await taskApi.updateIssueAction(taskId, issueId, action);
+      const updatedIssue = await taskApi.updateIssueAction(taskId, issueId, action);
+      setTask((prev) =>
+        prev
+          ? {
+              ...prev,
+              issues: prev.issues.map((issue) =>
+                issue.id === issueId ? { ...issue, action: updatedIssue.action } : issue,
+              ),
+            }
+          : null,
+      );
       message.success('操作成功');
-      fetchTask();
     } catch {
       message.error('操作失败');
     }
@@ -149,13 +158,24 @@ export default function TaskDetailPage() {
   };
 
   const handleEditSave = async () => {
-    if (!taskId || !editingIssue) return;
+    if (!taskId || !editingIssue || !task) return;
     try {
-      await taskApi.editIssue(taskId, editingIssue.id, editText);
+      const updatedIssue = await taskApi.editIssue(taskId, editingIssue.id, editText);
+      setTask((prev) =>
+        prev
+          ? {
+              ...prev,
+              issues: prev.issues.map((issue) =>
+                issue.id === editingIssue.id
+                  ? { ...issue, action: updatedIssue.action, edited_text: updatedIssue.edited_text }
+                  : issue,
+              ),
+            }
+          : null,
+      );
       message.success('编辑成功');
       setEditModalVisible(false);
       setEditingIssue(null);
-      fetchTask();
     } catch {
       message.error('编辑失败');
     }
